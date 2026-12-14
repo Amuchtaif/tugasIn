@@ -479,26 +479,38 @@ class App {
 
     // Initial load: apply without any transition animation
     if (!notify) {
-      this.applyThemeDom(target, false);
+      this.applyThemeDom(target);
       return;
     }
 
     const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReduced) {
-      this.applyThemeDom(target, true);
+      this.applyThemeDom(target);
+      this.finalizeThemeChange(target, true);
       return;
     }
 
     this.isThemeTransitioning = true;
     this.animateThemeButton();
 
-    // Check if View Transitions API is supported (Chrome/Edge/Chromium)
-    if (typeof document.startViewTransition === 'function') {
+    const isMobileOrCoarse = window.matchMedia && (
+      window.matchMedia('(max-width: 900px)').matches ||
+      window.matchMedia('(pointer: coarse)').matches
+    );
+
+    // Use View Transitions circular reveal only on desktop/non-coarse devices;
+    // mobile/touch devices use lightweight CSS color/background transition to avoid GPU snapshot glitch.
+    if (!isMobileOrCoarse && typeof document.startViewTransition === 'function') {
       let x = window.innerWidth - 60;
       let y = 30;
 
-      if (event && typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+      if (
+        event &&
+        typeof event.clientX === 'number' &&
+        typeof event.clientY === 'number' &&
+        (event.clientX !== 0 || event.clientY !== 0)
+      ) {
         x = event.clientX;
         y = event.clientY;
       } else {
@@ -515,12 +527,23 @@ class App {
         Math.max(y, window.innerHeight - y)
       );
 
+      let finalized = false;
+      const finishTransition = () => {
+        if (finalized) return;
+        finalized = true;
+        clearTimeout(safetyTimer);
+        this.isThemeTransitioning = false;
+        this.finalizeThemeChange(target, true);
+      };
+
+      const safetyTimer = setTimeout(finishTransition, 650);
+
       const transition = document.startViewTransition(() => {
-        this.applyThemeDom(target, true);
+        this.applyThemeDom(target);
       });
 
       transition.ready.then(() => {
-        const animation = document.documentElement.animate(
+        document.documentElement.animate(
           {
             clipPath: [
               `circle(0px at ${x}px ${y}px)`,
@@ -533,31 +556,27 @@ class App {
             pseudoElement: '::view-transition-new(root)'
           }
         );
+      }).catch(() => {});
 
-        animation.onfinish = () => {
-          this.isThemeTransitioning = false;
-        };
-      }).catch(() => {
-        this.isThemeTransitioning = false;
-      });
+      transition.finished.finally(finishTransition);
     } else {
-      // Universal Smooth CSS Transition Fallback
-      document.documentElement.classList.add('theme-transitioning');
-      this.applyThemeDom(target, true);
+      // Lightweight Smooth CSS Transition (mobile & non-View-Transition browsers)
+      const root = document.documentElement;
+      root.classList.add('theme-transitioning');
+      void root.offsetWidth;
+      this.applyThemeDom(target);
+      const durationMs = isMobileOrCoarse ? 240 : 300;
       setTimeout(() => {
-        document.documentElement.classList.remove('theme-transitioning');
+        root.classList.remove('theme-transitioning');
         this.isThemeTransitioning = false;
-      }, 400);
+        this.finalizeThemeChange(target, true);
+      }, durationMs);
     }
   }
 
-  applyThemeDom(target, notify = true) {
+  applyThemeDom(target) {
     document.documentElement.setAttribute('data-theme', target);
     localStorage.setItem('tugasin_theme', target);
-
-    if (notify && this.store && !this.store.isLoading) {
-      this.store.updateSettings({ theme: target });
-    }
 
     // Update theme toggle button icon & tooltip in top-bar
     const icon = document.getElementById('theme-toggle-icon');
@@ -569,16 +588,20 @@ class App {
       btn.title = target === 'dark' ? 'Beralih ke Mode Terang (Glassline)' : 'Beralih ke Mode Gelap (Graphite)';
     }
 
-    if (notify) {
-      this.showToastNotification(
-        `Tema diubah ke ${target === 'dark' ? 'Mode Gelap (Graphite)' : 'Mode Terang (Glassline)'}`
-      );
-    }
-
     // If on settings view, re-render to reflect selection
     if (this.currentView === 'settings') {
       this.renderSettingsView();
     }
+  }
+
+  finalizeThemeChange(target, notify = true) {
+    if (!notify) return;
+    if (this.store && !this.store.isLoading) {
+      this.store.updateSettings({ theme: target });
+    }
+    this.showToastNotification(
+      `Tema diubah ke ${target === 'dark' ? 'Mode Gelap (Graphite)' : 'Mode Terang (Glassline)'}`
+    );
   }
 
   animateThemeButton() {

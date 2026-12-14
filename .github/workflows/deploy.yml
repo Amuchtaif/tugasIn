@@ -1,0 +1,150 @@
+name: Deploy ke hosting
+
+# Deploy tanpa rsync: paket dibuat dari `git archive HEAD` (hanya file ter-track),
+# disaring .github/deploy-exclude.txt, dibandingkan checksum-nya dengan server,
+# lalu HANYA file baru/berubah dikirim lewat `ssh ... tar -x`. Tidak ada file server
+# yang dihapus. File yang akan ditimpa di-backup dulu ke $HOME/deploy-backups (5 terakhir).
+#
+# Pengaman:
+# - Push ke main hanya men-deploy bila repo variable DEPLOY_ENABLED = true.
+# - Jalankan manual (workflow_dispatch) mode dry-run untuk pratinjau tanpa menulis apa pun di server.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run = hanya tampilkan file baru/berubah (tanpa menulis apa pun di server), deploy = kirim file"
+        type: choice
+        options: [dry-run, deploy]
+        default: dry-run
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'deploy' }}
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Cek secrets & validasi nilai
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          missing=0
+          for v in SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v belum diisi"; missing=1; fi
+          done
+          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9_./-]+$ && "$DEPLOY_PATH" != *..* ]] \
+            || { echo "::error::DEPLOY_PATH harus path absolut dengan karakter A-Z a-z 0-9 _ . / - saja (tanpa ..)"; missing=1; }
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "::error::SSH_PORT harus angka"; missing=1; }
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "::error::SSH_HOST tidak valid"; missing=1; }
+          [[ "$SSH_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::SSH_USER tidak valid"; missing=1; }
+          exit $missing
+
+      - name: Siapkan SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host deploy-target
+            HostName ${SSH_HOST}
+            Port ${SSH_PORT}
+            User ${SSH_USER}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ServerAliveInterval 30
+            ConnectTimeout 20
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Pre-flight (cek koneksi, folder tujuan, tools)
+        run: |
+          ssh deploy-target "test -d '${DEPLOY_PATH}' && test -f '${DEPLOY_PATH}/config.php' && echo OK: \$(hostname)" \
+            || { echo "::error::Folder tujuan tidak valid atau config.php tidak ada di server"; exit 1; }
+          ssh deploy-target "command -v tar && command -v gzip && command -v md5sum && command -v xargs && command -v find" >/dev/null \
+            || { echo "::error::Server tidak punya tar/gzip/md5sum/xargs/find"; exit 1; }
+
+      - name: Buat paket (git archive + exclude)
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/deploy"
+          rm -rf "$W"; mkdir -p "$W/stage"
+          git archive --format=tar HEAD | tar -x -C "$W/stage"
+          python3 .github/scripts/deploy_manifest.py filter --exclude .github/deploy-exclude.txt --root "$W/stage" > "$W/files.txt"
+          (cd "$W/stage" && tr '\n' '\0' < "$W/files.txt" | xargs -0 -r md5sum --) > "$W/local.md5"
+          echo "W=$W" >> "$GITHUB_ENV"
+          echo "File di paket (setelah exclude): $(wc -l < "$W/files.txt")"
+
+      - name: Bandingkan checksum dengan server (read-only)
+        run: |
+          set -euo pipefail
+          tr '\n' '\0' < "$W/files.txt" \
+            | ssh deploy-target "cd '${DEPLOY_PATH}' && { xargs -0 -r md5sum -- 2>/dev/null; true; }" > "$W/remote.md5"
+          python3 .github/scripts/deploy_manifest.py compare --local "$W/local.md5" --remote "$W/remote.md5" --out "$W"
+          cat "$W/new.txt" "$W/changed.txt" > "$W/ship.txt"
+          ssh deploy-target "cd '${DEPLOY_PATH}' && find . \( -path ./uploads -o -path ./data -o -path ./.well-known -o -path ./cgi-bin -o -path ./.git \) -prune -o \( -type f -o -type l \) -print" > "$W/server_files.txt"
+          python3 .github/scripts/deploy_manifest.py extra --exclude .github/deploy-exclude.txt --repo "$W/files.txt" --server "$W/server_files.txt" > "$W/extra.txt"
+          n_new=$(wc -l < "$W/new.txt"); n_chg=$(wc -l < "$W/changed.txt"); n_extra=$(wc -l < "$W/extra.txt")
+          echo "::group::BARU ($n_new)"; cat "$W/new.txt"; echo "::endgroup::"
+          echo "::group::BERUBAH ($n_chg)"; cat "$W/changed.txt"; echo "::endgroup::"
+          echo "::group::Hanya ada di server, tidak ada di repo ($n_extra) — info, tidak dihapus"
+          head -n 200 "$W/extra.txt"
+          echo "::endgroup::"
+          {
+            echo "### Deploy ($MODE)"
+            echo "- File baru: **$n_new**"
+            echo "- File berubah: **$n_chg**"
+            echo "- Hanya di server (tidak dihapus): **$n_extra**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "SHIP_COUNT=$((n_new + n_chg))" >> "$GITHUB_ENV"
+
+      - name: Backup file yang akan ditimpa + ekstrak
+        if: env.MODE == 'deploy'
+        run: |
+          set -euo pipefail
+          if [ "$SHIP_COUNT" -eq 0 ]; then echo "Tidak ada file baru/berubah. Lewati ekstrak."; exit 0; fi
+          TS="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          tr '\n' '\0' < "$W/changed.txt" \
+            | ssh deploy-target "set -e; umask 077; mkdir -p \"\$HOME/deploy-backups\"; cd '${DEPLOY_PATH}'; tar -czf \"\$HOME/deploy-backups/${TS}.tar.gz\" --null --verbatim-files-from -T -"
+          ssh deploy-target "umask 077; cat > \"\$HOME/deploy-backups/${TS}.new.txt\"" < "$W/new.txt"
+          echo "Backup: \$HOME/deploy-backups/${TS}.tar.gz (+ ${TS}.new.txt)"
+          tar -czf "$W/ship.tar.gz" -C "$W/stage" --no-recursion --verbatim-files-from -T "$W/ship.txt" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX'
+          ssh deploy-target "set -e; cd '${DEPLOY_PATH}'; umask 022; tar -xzf - --no-same-owner --no-same-permissions" < "$W/ship.tar.gz"
+          tr '\n' '\0' < "$W/ship.txt" \
+            | ssh deploy-target "cd '${DEPLOY_PATH}' && { xargs -0 -r md5sum -- 2>/dev/null; true; }" > "$W/after.md5"
+          python3 .github/scripts/deploy_manifest.py compare --local "$W/local.md5" --only "$W/ship.txt" --remote "$W/after.md5" --out "$W/verify"
+          if [ -s "$W/verify/new.txt" ] || [ -s "$W/verify/changed.txt" ]; then
+            echo "::error::Verifikasi checksum gagal setelah ekstrak"; cat "$W/verify/new.txt" "$W/verify/changed.txt"; exit 1
+          fi
+          ssh deploy-target 'cd "$HOME/deploy-backups" && ls -1t -- *.tar.gz 2>/dev/null | grep -v "^db-" | tail -n +6 | while IFS= read -r f; do rm -f -- "$f" "${f%.tar.gz}.new.txt"; done'
+          echo "### Backup: \`~/deploy-backups/${TS}.tar.gz\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bersihkan kunci
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/config

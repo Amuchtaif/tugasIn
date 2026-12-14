@@ -194,18 +194,31 @@
   z-index: 9999;
 }
 
-/* 2. Universal CSS Transition Fallback for Non-View-Transition Browsers */
+/* 2. Universal CSS Transition Fallback & Mobile Smooth Theme Transition */
 .theme-transitioning,
 .theme-transitioning *,
 .theme-transitioning *::before,
 .theme-transitioning *::after {
-  transition: background-color 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              color 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              border-color 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              box-shadow 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              fill 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              stroke 0.38s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  transition: background-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+              color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+              border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+              fill 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+              stroke 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
   transition-delay: 0s !important;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .theme-transitioning,
+  .theme-transitioning *,
+  .theme-transitioning *::before,
+  .theme-transitioning *::after {
+    transition-duration: 0.22s !important;
+  }
+
+  .theme-transitioning #top-bar {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 /* 3. Theme Toggle Button Micro-Interactions */
@@ -1341,6 +1354,7 @@ select.input-error,
 #app-root {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
 }
@@ -1567,6 +1581,8 @@ html.sidebar-init-collapsed #sidebar,
 #main-container {
   flex: 1;
   height: 100%;
+  min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2317,6 +2333,8 @@ html.sidebar-init-collapsed #sidebar,
 /* Content Area */
 .view-body {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   padding: var(--space-lg);
   position: relative;
@@ -2604,6 +2622,7 @@ html.sidebar-init-collapsed #sidebar,
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 180px);
+  max-height: calc(100dvh - 180px);
   overflow: hidden;
 }
 
@@ -2966,6 +2985,7 @@ html.sidebar-init-collapsed #sidebar,
   width: 100%;
   max-width: 600px;
   max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3343,17 +3363,26 @@ html.sidebar-init-collapsed #sidebar,
   }
 
   /* 1. NONAKTIFKAN STICKY GREETING KEBAWAH: Halaman scroll alami (Natural Page Scroll) */
+  html, body {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
   #app-root {
-    height: 100%;
+    width: 100%;
+    height: auto;
     min-height: 100vh;
-    overflow-x: hidden;
+    min-height: 100dvh;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   #main-container {
-    height: 100vh;
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
     display: block;
   }
 
@@ -3373,10 +3402,22 @@ html.sidebar-init-collapsed #sidebar,
 
   .view-body {
     flex: none;
+    overflow-x: clip;
     overflow-y: visible;
-    overflow-x: hidden;
     height: auto;
-    padding: 12px 14px;
+    padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .kanban-board {
+    height: auto;
+  }
+
+  .kanban-column {
+    max-height: none;
+  }
+
+  .kanban-card-list {
+    overflow-y: visible;
   }
 
   .sidebar-overlay {
@@ -3788,7 +3829,7 @@ html.sidebar-init-collapsed #sidebar,
 
   /* 5. TASK TABLE / LIST VIEW CARD TRANSFORMATION (HILANGKAN POTONGAN HORIZONTAL) */
   .view-body {
-    padding: 10px 12px;
+    padding: 10px 12px calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
   .list-group {
@@ -4104,6 +4145,7 @@ html.sidebar-init-collapsed #sidebar,
   width: 100%;
   max-width: 1200px;
   height: 90vh;
+  height: 90dvh;
   max-height: 850px;
   background-color: #0F1419;
   border: 1px solid rgba(255, 255, 255, 0.12);

@@ -1,0 +1,33 @@
+# Daftar path yang TIDAK pernah dikirim ke hosting (deploy tidak pernah menghapus file server).
+# Diproses oleh .github/scripts/deploy_manifest.py
+
+# --- Metadata repo & tooling ---
+/.git/
+/.github/
+/.gitignore
+
+# --- Konfigurasi & rahasia khusus server (dikelola manual di hosting) ---
+/config.php
+.env
+.env.*
+/.htaccess
+.user.ini
+php.ini
+
+# --- Milik cPanel / hosting ---
+/.well-known/
+/cgi-bin/
+error_log
+
+# --- Data runtime milik server ---
+/uploads/
+/data/
+
+# --- Dump / skrip SQL & log (jangan ada di webroot produksi) ---
+*.sql
+*.sql.gz
+*.dump
+*.log
+
+# --- Dokumentasi internal ---
+*.md

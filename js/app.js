@@ -492,7 +492,6 @@ class App {
     }
 
     this.isThemeTransitioning = true;
-    this.animateThemeButton();
 
     const isMobileOrCoarse = window.matchMedia && (
       window.matchMedia('(max-width: 900px)').matches ||
@@ -500,7 +499,7 @@ class App {
     );
 
     // Use View Transitions circular reveal only on desktop/non-coarse devices;
-    // mobile/touch devices use lightweight CSS color/background transition to avoid GPU snapshot glitch.
+    // mobile/touch devices use atomic 1-frame CSS variable swap to avoid GPU snapshot/transition glitch.
     if (!isMobileOrCoarse && typeof document.startViewTransition === 'function') {
       let x = window.innerWidth - 60;
       let y = 30;
@@ -543,6 +542,7 @@ class App {
       });
 
       transition.ready.then(() => {
+        this.animateThemeButton();
         document.documentElement.animate(
           {
             clipPath: [
@@ -560,23 +560,38 @@ class App {
 
       transition.finished.finally(finishTransition);
     } else {
-      // Lightweight Smooth CSS Transition (mobile & non-View-Transition browsers)
+      // Atomic 1-frame CSS variable swap (mobile & non-View-Transition browsers)
       const root = document.documentElement;
-      root.classList.add('theme-transitioning');
-      void root.offsetWidth;
+      root.classList.add('theme-swap-atomic');
       this.applyThemeDom(target);
-      const durationMs = isMobileOrCoarse ? 240 : 300;
-      setTimeout(() => {
-        root.classList.remove('theme-transitioning');
+      void root.offsetHeight;
+
+      let finalized = false;
+      const finishAtomic = () => {
+        if (finalized) return;
+        finalized = true;
+        clearTimeout(safetyTimer);
+        root.classList.remove('theme-swap-atomic');
+        this.animateThemeButton();
         this.isThemeTransitioning = false;
         this.finalizeThemeChange(target, true);
-      }, durationMs);
+      };
+
+      const safetyTimer = setTimeout(finishAtomic, 120);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(finishAtomic);
+      });
     }
   }
 
   applyThemeDom(target) {
     document.documentElement.setAttribute('data-theme', target);
     localStorage.setItem('tugasin_theme', target);
+
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute('content', target === 'dark' ? '#17191C' : '#FFFFFF');
+    }
 
     // Update theme toggle button icon & tooltip in top-bar
     const icon = document.getElementById('theme-toggle-icon');
@@ -588,9 +603,17 @@ class App {
       btn.title = target === 'dark' ? 'Beralih ke Mode Terang (Glassline)' : 'Beralih ke Mode Gelap (Graphite)';
     }
 
-    // If on settings view, re-render to reflect selection
+    // Update settings view cards in-place without rebuilding DOM mid-transition
     if (this.currentView === 'settings') {
-      this.renderSettingsView();
+      const cards = document.querySelectorAll('.theme-choice-card');
+      if (cards.length >= 2) {
+        cards[0].classList.toggle('selected', target === 'light');
+        cards[1].classList.toggle('selected', target === 'dark');
+      }
+      const activeLabel = document.getElementById('settings-active-theme-label');
+      if (activeLabel) {
+        activeLabel.textContent = target === 'light' ? 'Glassline (Light Mode)' : 'Graphite (Dark Mode)';
+      }
     }
   }
 
@@ -1726,7 +1749,7 @@ class App {
         <div class="card">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <div class="h3"><i class="fa-solid fa-palette"></i> Tema Tampilan Antarmuka</div>
-            <span class="mono-label">Tema Aktif: <b style="color: var(--color-primary);">${currentTheme === 'light' ? 'Glassline (Light Mode)' : 'Graphite (Dark Mode)'}</b></span>
+            <span class="mono-label">Tema Aktif: <b id="settings-active-theme-label" style="color: var(--color-primary);">${currentTheme === 'light' ? 'Glassline (Light Mode)' : 'Graphite (Dark Mode)'}</b></span>
           </div>
           <p class="mono-label" style="margin-bottom: 16px;">Pilih tema desain antarmuka. Tema bawaan (default) adalah Glassline Light Mode.</p>
 

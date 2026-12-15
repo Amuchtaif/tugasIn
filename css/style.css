@@ -6,6 +6,7 @@
    ========================================================================== */
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   /* Glassline Palette */
   --color-neutral: #F1F3F5;
   --color-surface: #FFFFFF;
@@ -98,6 +99,7 @@
    Cool greys, one lime signal.
    ========================================================================== */
 [data-theme="dark"] {
+  color-scheme: dark;
   /* Graphite Palette */
   --color-neutral: #0E1013;
   --color-surface: #17191C;
@@ -194,31 +196,14 @@
   z-index: 9999;
 }
 
-/* 2. Universal CSS Transition Fallback & Mobile Smooth Theme Transition */
-.theme-transitioning,
-.theme-transitioning *,
-.theme-transitioning *::before,
-.theme-transitioning *::after {
-  transition: background-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-              color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-              border-color 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-              fill 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-              stroke 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
-  transition-delay: 0s !important;
-}
-
-@media (max-width: 900px), (pointer: coarse) {
-  .theme-transitioning,
-  .theme-transitioning *,
-  .theme-transitioning *::before,
-  .theme-transitioning *::after {
-    transition-duration: 0.22s !important;
-  }
-
-  .theme-transitioning #top-bar {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
+/* 2. Atomic 1-Frame Theme Swap (mobile & non-View-Transition browsers)
+   Disables component hover/focus transitions for a single paint frame so
+   background, border, shadow, and text switch together without two-phase flash. */
+.theme-swap-atomic,
+.theme-swap-atomic *,
+.theme-swap-atomic *::before,
+.theme-swap-atomic *::after {
+  transition: none !important;
 }
 
 /* 3. Theme Toggle Button Micro-Interactions */
@@ -266,10 +251,6 @@
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none !important;
-  }
-  .theme-transitioning,
-  .theme-transitioning * {
-    transition: none !important;
   }
   #theme-toggle-icon.anim-spin {
     animation: none !important;
@@ -3517,8 +3498,6 @@ html.sidebar-init-collapsed #sidebar,
     top: 0;
     z-index: 35;
     background-color: var(--color-surface);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
   }
 
   .top-bar-left {
@@ -3610,8 +3589,6 @@ html.sidebar-init-collapsed #sidebar,
   .mobile-search-bar {
     display: none;
     background: var(--color-surface);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--color-border);
     padding: 8px 12px;
     padding-left: max(12px, env(safe-area-inset-left));

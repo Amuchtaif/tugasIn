@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#FFFFFF">
   <title>TugasIn - Manajemen Tugas Kuliah & Proyek</title>
   <meta name="description"
     content="Aplikasi web manajemen tugas kuliah dan proyek pribadi ala Notion dengan hierarki Semester, Mata Kuliah, Kanban, Kalender, dan Pengingat Telegram.">
@@ -13,13 +14,17 @@
     href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@300;400;500;600;700&family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="css/style.css?v=2.9">
+  <link rel="stylesheet" href="css/style.css?v=3.0">
   <link rel="shortcut icon" href="assets/images/favicon.ico" type="image/x-icon">
   <script>
     (function () {
       // Default theme: Glassline Light Mode (design-lightmode.md)
       var saved = localStorage.getItem('tugasin_theme') || 'light';
       document.documentElement.setAttribute('data-theme', saved);
+      var metaThemeColor = document.querySelector('meta[name="theme-color"]');
+      if (metaThemeColor) {
+        metaThemeColor.setAttribute('content', saved === 'dark' ? '#17191C' : '#FFFFFF');
+      }
       
       // Preserve sidebar collapsed state before DOM renders to prevent layout flicker
       if (window.innerWidth > 900 && localStorage.getItem('tugasin_sidebar_collapsed') === 'true') {
@@ -964,7 +969,7 @@
   <script src="js/list-view.js?v=2.6"></script>
   <script src="js/kanban-view.js?v=2.6"></script>
   <script src="js/calendar-view.js?v=2.6"></script>
-  <script src="js/app.js?v=2.7"></script>
+  <script src="js/app.js?v=2.8"></script>
 
 </body>
 

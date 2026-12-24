@@ -258,13 +258,24 @@ class App {
       });
     }
 
-    // Topbar dynamic shadow on scroll
+    // Topbar dynamic shadow on scroll (rAF-throttled to avoid mobile header jitter)
     const mainContainer = document.getElementById('main-container');
     const topBar = document.getElementById('top-bar');
     if (topBar) {
+      let ticking = false;
+      let lastScrolled = false;
       const updateScroll = () => {
-        const top = (mainContainer ? mainContainer.scrollTop : 0) || window.scrollY || 0;
-        topBar.classList.toggle('scrolled', top > 10);
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(() => {
+          ticking = false;
+          const top = (mainContainer ? mainContainer.scrollTop : 0) || window.scrollY || 0;
+          const isScrolled = top > 10;
+          if (isScrolled !== lastScrolled) {
+            lastScrolled = isScrolled;
+            topBar.classList.toggle('scrolled', isScrolled);
+          }
+        });
       };
       if (mainContainer) mainContainer.addEventListener('scroll', updateScroll, { passive: true });
       window.addEventListener('scroll', updateScroll, { passive: true });
@@ -603,6 +614,7 @@ class App {
 
   applyThemeDom(target) {
     document.documentElement.setAttribute('data-theme', target);
+    document.documentElement.style.colorScheme = target;
     localStorage.setItem('tugasin_theme', target);
 
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
@@ -640,7 +652,8 @@ class App {
   finalizeThemeChange(target, notify = true) {
     if (!notify) return;
     if (this.store && !this.store.isLoading) {
-      this.store.updateSettings({ theme: target });
+      // Silent update prevents full DOM teardown/rebuild right after theme swap
+      this.store.updateSettings({ theme: target }, { silent: true });
     }
     this.showToastNotification(
       `Tema diubah ke ${target === 'dark' ? 'Mode Gelap (Graphite)' : 'Mode Terang (Glassline)'}`

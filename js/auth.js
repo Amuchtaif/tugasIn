@@ -24,16 +24,22 @@ class AuthGate {
     this.setupMode = 'pin';
     this.setupPinLength = 6;
     this.showPin = false;
-    this.showNumpad = window.matchMedia && window.matchMedia('(pointer: coarse), (max-width: 640px)').matches;
+    this.showNumpad = this.isTouchOrMobile();
     this.countdownTimer = null;
+    this.globalKeyBound = false;
 
     this.initPromise = null;
     this.resolveReady = null;
   }
 
+  isTouchOrMobile() {
+    return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse), (max-width: 640px)').matches);
+  }
+
   init() {
     if (this.initPromise) return this.initPromise;
     this.syncThemeButton();
+    this.bindGlobalPinKeyboard();
     this.initPromise = new Promise((resolve) => {
       this.resolveReady = resolve;
       this.checkStatus();
@@ -47,7 +53,10 @@ class AuthGate {
 
   toggleTheme() {
     const next = this.getCurrentTheme() === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
+    const root = document.documentElement;
+    root.classList.add('theme-swap-atomic');
+    root.setAttribute('data-theme', next);
+    root.style.colorScheme = next;
     try { localStorage.setItem('tugasin_theme', next); } catch (e) {}
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', next === 'dark' ? '#17191C' : '#FFFFFF');
@@ -57,6 +66,12 @@ class AuthGate {
     const appBtn = document.getElementById('theme-toggle-btn');
     if (appIcon) appIcon.innerHTML = `<i class="fa-solid ${next === 'dark' ? 'fa-sun' : 'fa-moon'}"></i>`;
     if (appBtn) appBtn.title = next === 'dark' ? 'Beralih ke Mode Terang (Glassline)' : 'Beralih ke Mode Gelap (Graphite)';
+    void root.offsetHeight;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        root.classList.remove('theme-swap-atomic');
+      });
+    });
   }
 
   syncThemeButton() {
@@ -240,7 +255,8 @@ class AuthGate {
           ${Array.from({ length: pinLen }).map((_, i) => `
             <input
               type="text"
-              inputmode="numeric"
+              inputmode="${this.showNumpad ? 'none' : 'numeric'}"
+              ${this.showNumpad ? 'readonly' : ''}
               pattern="[0-9]*"
               maxlength="1"
               autocomplete="${i === 0 ? 'one-time-code' : 'off'}"
@@ -343,10 +359,13 @@ class AuthGate {
 
     if (isPin) {
       this.bindPinBoxEvents();
-      setTimeout(() => {
-        const first = this.root.querySelector('.auth-pin-box[data-index="0"]');
-        if (first && !first.disabled) first.focus();
-      }, 60);
+      this.syncActivePinBox();
+      if (!this.showNumpad) {
+        setTimeout(() => {
+          const first = this.root.querySelector('.auth-pin-box[data-index="0"]');
+          if (first && !first.disabled) first.focus();
+        }, 60);
+      }
     } else {
       setTimeout(() => {
         const inp = document.getElementById('auth-password-input');
@@ -513,13 +532,75 @@ class AuthGate {
     }
   }
 
+  syncActivePinBox() {
+    const boxes = this.getPinBoxes();
+    if (!boxes.length) return;
+    boxes.forEach(b => b.classList.remove('is-active'));
+    if (this.status.locked) return;
+    const target = boxes.find(b => !b.value) || boxes[boxes.length - 1];
+    if (target) target.classList.add('is-active');
+  }
+
+  applyPinInputMode() {
+    this.getPinBoxes().forEach((b) => {
+      if (this.showNumpad) {
+        b.setAttribute('inputmode', 'none');
+        b.setAttribute('readonly', 'readonly');
+      } else {
+        b.setAttribute('inputmode', 'numeric');
+        b.removeAttribute('readonly');
+      }
+    });
+  }
+
+  bindGlobalPinKeyboard() {
+    if (this.globalKeyBound) return;
+    this.globalKeyBound = true;
+    window.addEventListener('keydown', (e) => {
+      if (!this.isLocked || this.status.mode === 'password' || this.isSubmitting || this.status.locked) return;
+      if (!document.getElementById('auth-verify-form')) return;
+      // Skip if user is already typing into a non-readonly input inside the verify form
+      const active = document.activeElement;
+      if (active && active.tagName === 'INPUT' && !active.readOnly && active.classList.contains('auth-pin-box')) {
+        return;
+      }
+      if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        this.pressNumpad(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        this.backspacePinBox();
+      } else if (e.key === 'Delete') {
+        e.preventDefault();
+        this.clearPinBoxes(false);
+      } else if (e.key === 'Enter') {
+        const pinLen = this.status.pin_length || 6;
+        if (this.getPinValue().length === pinLen) {
+          e.preventDefault();
+          this.submitVerify();
+        }
+      }
+    });
+  }
+
   toggleNumpad() {
     this.showNumpad = !this.showNumpad;
     const pad = document.getElementById('auth-numpad');
     if (pad) pad.hidden = !this.showNumpad;
+    this.applyPinInputMode();
     const buttons = this.root.querySelectorAll('.auth-pin-tools .auth-link-btn');
     if (buttons[1]) {
       buttons[1].innerHTML = `<i class="fa-solid fa-table-cells"></i><span>${this.showNumpad ? 'Sembunyikan Keypad' : 'Keypad'}</span>`;
+    }
+    if (this.showNumpad) {
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      this.syncActivePinBox();
+    } else {
+      const boxes = this.getPinBoxes();
+      const target = boxes.find(b => !b.value) || boxes[boxes.length - 1];
+      if (target && !target.disabled) target.focus();
     }
   }
 
@@ -537,7 +618,8 @@ class AuthGate {
       b.value = '';
       b.classList.remove('filled', 'is-error');
     });
-    if (refocus && boxes[0] && !boxes[0].disabled) {
+    this.syncActivePinBox();
+    if (refocus && !this.showNumpad && boxes[0] && !boxes[0].disabled) {
       boxes[0].focus();
     }
   }
@@ -550,9 +632,12 @@ class AuthGate {
     target.value = String(digit);
     target.classList.add('filled');
     target.classList.remove('is-error');
-    const idx = parseInt(target.dataset.index, 10);
-    if (idx + 1 < boxes.length) {
-      boxes[idx + 1].focus();
+    this.syncActivePinBox();
+    if (!this.showNumpad) {
+      const idx = parseInt(target.dataset.index, 10);
+      if (idx + 1 < boxes.length) {
+        boxes[idx + 1].focus();
+      }
     }
     if (this.getPinValue().length === boxes.length) {
       this.submitVerify();
@@ -566,21 +651,35 @@ class AuthGate {
       if (boxes[i].value) {
         boxes[i].value = '';
         boxes[i].classList.remove('filled', 'is-error');
-        boxes[i].focus();
+        this.syncActivePinBox();
+        if (!this.showNumpad) boxes[i].focus();
         return;
       }
     }
-    if (boxes[0]) boxes[0].focus();
+    this.syncActivePinBox();
+    if (!this.showNumpad && boxes[0]) boxes[0].focus();
   }
 
   bindPinBoxEvents() {
     const boxes = this.getPinBoxes();
     boxes.forEach((box, idx) => {
+      box.addEventListener('pointerdown', (e) => {
+        if (this.showNumpad) {
+          e.preventDefault();
+          if (document.activeElement && document.activeElement.classList?.contains('auth-pin-box')) {
+            document.activeElement.blur();
+          }
+          this.syncActivePinBox();
+        }
+      });
+
       box.addEventListener('input', (e) => {
+        if (this.showNumpad) return;
         const cleaned = box.value.replace(/\D/g, '');
         if (!cleaned) {
           box.value = '';
           box.classList.remove('filled');
+          this.syncActivePinBox();
           return;
         }
         // Handle multi-char input (autofill / fast typing)
@@ -591,6 +690,7 @@ class AuthGate {
         box.value = cleaned;
         box.classList.add('filled');
         box.classList.remove('is-error');
+        this.syncActivePinBox();
         if (idx + 1 < boxes.length) {
           boxes[idx + 1].focus();
         } else if (this.getPinValue().length === boxes.length) {
@@ -599,6 +699,7 @@ class AuthGate {
       });
 
       box.addEventListener('keydown', (e) => {
+        if (this.showNumpad) return;
         if (e.key === 'Backspace') {
           if (!box.value && idx > 0) {
             e.preventDefault();
@@ -608,6 +709,7 @@ class AuthGate {
           } else {
             box.classList.remove('filled', 'is-error');
           }
+          this.syncActivePinBox();
         } else if (e.key === 'ArrowLeft' && idx > 0) {
           e.preventDefault();
           boxes[idx - 1].focus();
@@ -627,6 +729,11 @@ class AuthGate {
       });
 
       box.addEventListener('focus', () => {
+        if (this.showNumpad) {
+          box.blur();
+          this.syncActivePinBox();
+          return;
+        }
         box.select();
       });
     });
@@ -642,10 +749,13 @@ class AuthGate {
       b.classList.remove('is-error');
       lastFilled = startIdx + i;
     }
-    if (lastFilled + 1 < boxes.length) {
-      boxes[lastFilled + 1].focus();
-    } else {
-      boxes[lastFilled].focus();
+    this.syncActivePinBox();
+    if (!this.showNumpad) {
+      if (lastFilled + 1 < boxes.length) {
+        boxes[lastFilled + 1].focus();
+      } else {
+        boxes[lastFilled].focus();
+      }
     }
     if (this.getPinValue().length === boxes.length) {
       this.submitVerify();

@@ -204,16 +204,13 @@
 .theme-swap-atomic *::before,
 .theme-swap-atomic *::after {
   transition: none !important;
+  animation: none !important;
 }
 
 /* 3. Theme Toggle Button Micro-Interactions */
 #theme-toggle-btn {
   position: relative;
-  overflow: hidden;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-              background-color 0.25s ease,
-              border-color 0.25s ease,
-              color 0.25s ease;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 #theme-toggle-btn:active {
@@ -224,7 +221,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  will-change: transform, opacity;
 }
 
 #theme-toggle-icon.anim-spin {
@@ -1581,11 +1577,16 @@ html.sidebar-init-collapsed #sidebar,
   padding: 0 var(--space-lg);
   gap: var(--space-md);
   z-index: 25;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+  flex-shrink: 0;
+  transition: box-shadow 0.18s ease;
 }
 
 #top-bar.scrolled {
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.07);
+  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="dark"] #top-bar.scrolled {
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.5);
 }
 
 .top-bar-left {
@@ -3347,7 +3348,8 @@ html.sidebar-init-collapsed #sidebar,
   html, body {
     height: auto;
     min-height: 100%;
-    overflow: visible;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   #app-root {
@@ -3365,12 +3367,21 @@ html.sidebar-init-collapsed #sidebar,
     min-height: 100dvh;
     overflow: visible;
     display: block;
+    padding-top: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   }
 
   #top-bar {
-    position: sticky;
+    position: fixed;
     top: 0;
-    z-index: 30;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    z-index: 35;
+    transform: translate3d(0, 0, 0);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
 
   .greeting-section {
@@ -3488,16 +3499,26 @@ html.sidebar-init-collapsed #sidebar,
 /* Penyesuaian Detail untuk Layar Mobile (<= 768px dan Smartphone) */
 @media (max-width: 768px) {
   /* 2. HEADER TOP-BAR RESPONSIVE & COMPACT */
+  #main-container {
+    padding-top: calc(54px + env(safe-area-inset-top, 0px));
+  }
+
   #top-bar {
-    height: 54px;
-    padding: 0 12px;
+    height: calc(54px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 12px 0;
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
     gap: 8px;
-    position: sticky;
+    position: fixed;
     top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
     z-index: 35;
     background-color: var(--color-surface);
+    transform: translate3d(0, 0, 0);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
 
   .top-bar-left {
@@ -3574,6 +3595,7 @@ html.sidebar-init-collapsed #sidebar,
     font-size: 0.95rem;
   }
 
+  #lock-app-btn,
   #theme-toggle-btn,
   #mobile-search-toggle-btn,
   .sidebar-toggle-btn {
@@ -3593,9 +3615,12 @@ html.sidebar-init-collapsed #sidebar,
     padding: 8px 12px;
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
-    position: sticky;
-    top: 54px;
+    position: fixed;
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
     z-index: 34;
+    transform: translate3d(0, 0, 0);
     box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.12);
   }
 

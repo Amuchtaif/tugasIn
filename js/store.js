@@ -859,7 +859,7 @@ class Store {
     return this.data.settings || {};
   }
 
-  async updateSettings(fields) {
+  async updateSettings(fields, options = {}) {
     this.data.settings = { ...this.data.settings, ...fields };
 
     // Sync telegram settings to localStorage cache
@@ -873,7 +873,9 @@ class Store {
       } catch (e) {}
     }
 
-    this.save();
+    if (!options.silent) {
+      this.save();
+    }
     // Only send the fields being updated to avoid overwriting unrelated settings with defaults
     return await this.sendToBackend('save_settings', fields);
   }

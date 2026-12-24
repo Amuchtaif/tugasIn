@@ -45,8 +45,32 @@ class Store {
       // Ignore if localStorage unavailable
     }
 
-    // Initialize initial connection to MySQL
-    this.initPromise = this.fetchFromBackend();
+    // Do not fetch protected MySQL data before access verification succeeds
+    this.initPromise = null;
+  }
+
+  resetInMemoryState() {
+    this.dbConnected = false;
+    this.isLoading = true;
+    this.lastError = null;
+    this.data = {
+      semesters: [],
+      courses: [],
+      schedules: [],
+      statuses: [],
+      projects: [],
+      tasks: [],
+      settings: {
+        theme: localStorage.getItem('tugasin_theme') || 'light',
+        telegram_bot_token: '',
+        telegram_chat_id: '',
+        telegram_enabled: false,
+        default_reminder_hours: [72, 24, 2],
+        snooze_minutes: 15,
+        timezone: 'Asia/Jakarta'
+      }
+    };
+    this.notify();
   }
 
   // --- AUTHORITATIVE MYSQL BACKEND SYNCHRONIZATION ---
@@ -55,6 +79,7 @@ class Store {
     try {
       const res = await fetch('api.php?action=get_all', {
         cache: 'no-store',
+        credentials: 'same-origin',
         headers: {
           'Accept': 'application/json'
         }
@@ -72,6 +97,15 @@ class Store {
             ? `Respon server hosting bukan format JSON: ${snippet}` 
             : `Respon server hosting bukan format JSON (HTTP ${res.status}). Periksa pengaturan database di config.php.`
         );
+      }
+
+      if (res.status === 401 || (json && json.auth_required)) {
+        this.isLoading = false;
+        this.dbConnected = false;
+        if (window.authGate && !window.authGate.isLocked) {
+          window.authGate.lock(false);
+        }
+        return false;
       }
 
       if (json && json.ok && json.data) {
@@ -138,6 +172,7 @@ class Store {
     try {
       const res = await fetch(`api.php?action=${action}`, {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -149,6 +184,12 @@ class Store {
         let snippet = text.replace(/<[^>]*>?/gm, '').trim();
         if (snippet.length > 160) snippet = snippet.substring(0, 160) + '...';
         data = { ok: false, error: snippet || `Respon server bukan format JSON (HTTP ${res.status})` };
+      }
+      if (res.status === 401 || (data && data.auth_required)) {
+        if (window.authGate && !window.authGate.isLocked) {
+          window.authGate.lock(false);
+        }
+        return { ok: false, auth_required: true, error: data?.error || 'Sesi terkunci.' };
       }
       if (data && data.ok) {
         this.dbConnected = true;

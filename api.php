@@ -160,13 +160,567 @@ function ensureScheduleTablesExist($db) {
     }
 }
 
+// ---------------------------------------------------------
+// AUTHENTICATION & ACCESS VERIFICATION HELPERS (PIN / Password)
+// ---------------------------------------------------------
+function isHttpsRequest() {
+    if (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') return true;
+    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') return true;
+    if (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) return true;
+    return false;
+}
+
+function startAuthSession() {
+    if (session_status() === PHP_SESSION_NONE) {
+        @ini_set('session.use_strict_mode', '1');
+        @ini_set('session.use_only_cookies', '1');
+        @session_name('tugasin_sess');
+        $secure = isHttpsRequest();
+        @session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            'domain' => '',
+            'secure' => $secure,
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+        @session_start();
+    }
+}
+
+function getClientIpKey() {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+    return substr(hash('sha256', 'tugasin_ip:' . $ip), 0, 16);
+}
+
+function isProtectedSettingKey($key) {
+    return strpos((string)$key, 'app_auth_') === 0;
+}
+
+function saveAuthSetting($db, $key, $value) {
+    $stmt = $db->prepare("
+        INSERT INTO settings (kunci, nilai)
+        VALUES (:kunci, :nilai)
+        ON DUPLICATE KEY UPDATE nilai = VALUES(nilai)
+    ");
+    $stmt->execute([':kunci' => $key, ':nilai' => (string)$value]);
+}
+
+function setRememberCookieRaw($token, $expiresAt) {
+    $secure = isHttpsRequest();
+    @setcookie('tugasin_remember', $token, [
+        'expires' => $expiresAt,
+        'path' => '/',
+        'domain' => '',
+        'secure' => $secure,
+        'httponly' => true,
+        'samesite' => 'Lax'
+    ]);
+}
+
+function getEnvAuthFallback() {
+    if (defined('APP_ACCESS_PIN') && APP_ACCESS_PIN !== '') {
+        $val = (string)APP_ACCESS_PIN;
+        return ['mode' => 'pin', 'secret' => $val, 'pin_length' => in_array(strlen($val), [4, 6, 8], true) ? strlen($val) : 6];
+    }
+    $envPin = getenv('TUGASIN_ACCESS_PIN');
+    if ($envPin !== false && $envPin !== '') {
+        $val = (string)$envPin;
+        return ['mode' => 'pin', 'secret' => $val, 'pin_length' => in_array(strlen($val), [4, 6, 8], true) ? strlen($val) : 6];
+    }
+    if (defined('APP_ACCESS_PASSWORD') && APP_ACCESS_PASSWORD !== '') {
+        return ['mode' => 'password', 'secret' => (string)APP_ACCESS_PASSWORD, 'pin_length' => 6];
+    }
+    $envPass = getenv('TUGASIN_ACCESS_PASSWORD');
+    if ($envPass !== false && $envPass !== '') {
+        return ['mode' => 'password', 'secret' => (string)$envPass, 'pin_length' => 6];
+    }
+    return null;
+}
+
+function loadAuthConfig($db) {
+    $keys = ['app_auth_hash', 'app_auth_mode', 'app_auth_enabled', 'app_auth_pin_length', 'app_auth_tokens', 'app_auth_rate'];
+    $placeholders = implode(',', array_fill(0, count($keys), '?'));
+    $raw = [];
+    try {
+        $stmt = $db->prepare("SELECT kunci, nilai FROM settings WHERE kunci IN ($placeholders)");
+        $stmt->execute($keys);
+        $raw = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+    } catch (Exception $e) {
+        $raw = [];
+    }
+
+    $hash = (string)($raw['app_auth_hash'] ?? '');
+    $envFallback = ($hash === '') ? getEnvAuthFallback() : null;
+    $configured = ($hash !== '') || ($envFallback !== null);
+
+    if ($hash !== '') {
+        $enabled = isset($raw['app_auth_enabled']) ? ($raw['app_auth_enabled'] === '1' || $raw['app_auth_enabled'] === 'true') : true;
+        $mode = (($raw['app_auth_mode'] ?? 'pin') === 'password') ? 'password' : 'pin';
+        $pinLen = (int)($raw['app_auth_pin_length'] ?? 6);
+        if (!in_array($pinLen, [4, 6, 8], true)) $pinLen = 6;
+    } elseif ($envFallback !== null) {
+        $enabled = true;
+        $mode = $envFallback['mode'];
+        $pinLen = $envFallback['pin_length'];
+    } else {
+        // Belum dikonfigurasi: paksa halaman setup PIN/Password pertama kali
+        $enabled = true;
+        $mode = 'pin';
+        $pinLen = 6;
+    }
+
+    $now = time();
+    $tokens = [];
+    if (!empty($raw['app_auth_tokens'])) {
+        $decoded = json_decode($raw['app_auth_tokens'], true);
+        if (is_array($decoded)) {
+            foreach ($decoded as $t) {
+                if (is_array($t) && !empty($t['hash']) && isset($t['exp']) && (int)$t['exp'] > $now) {
+                    $tokens[] = ['hash' => (string)$t['hash'], 'exp' => (int)$t['exp'], 'created' => (int)($t['created'] ?? $now)];
+                }
+            }
+        }
+    }
+
+    $rate = [];
+    if (!empty($raw['app_auth_rate'])) {
+        $decoded = json_decode($raw['app_auth_rate'], true);
+        if (is_array($decoded)) {
+            foreach ($decoded as $ipKey => $entry) {
+                if (!is_array($entry)) continue;
+                $last = (int)($entry['last'] ?? 0);
+                $lockUntil = (int)($entry['lock_until'] ?? 0);
+                if ($lockUntil > $now || ($now - $last) < 86400) {
+                    $rate[$ipKey] = [
+                        'attempts' => (int)($entry['attempts'] ?? 0),
+                        'lock_until' => $lockUntil,
+                        'lock_level' => (int)($entry['lock_level'] ?? 0),
+                        'last' => $last
+                    ];
+                }
+            }
+        }
+    }
+
+    return [
+        'configured' => $configured,
+        'enabled' => $enabled,
+        'mode' => $mode,
+        'pin_length' => $pinLen,
+        'hash' => $hash,
+        'env_secret' => $envFallback ? $envFallback['secret'] : null,
+        'from_env' => ($envFallback !== null),
+        'tokens' => $tokens,
+        'rate' => $rate
+    ];
+}
+
+function isAuthSessionValid($db, &$cfg) {
+    if (!$cfg['configured']) return false;
+    if (!empty($_SESSION['tugasin_auth']) && $_SESSION['tugasin_auth'] === true) {
+        return true;
+    }
+
+    $rawToken = $_COOKIE['tugasin_remember'] ?? '';
+    if ($rawToken !== '' && is_string($rawToken) && strlen($rawToken) >= 32 && !empty($cfg['tokens'])) {
+        $tokenHash = hash('sha256', $rawToken);
+        $now = time();
+        foreach ($cfg['tokens'] as $t) {
+            if ((int)$t['exp'] > $now && hash_equals($t['hash'], $tokenHash)) {
+                @session_regenerate_id(true);
+                $_SESSION['tugasin_auth'] = true;
+                $_SESSION['tugasin_auth_at'] = $now;
+                return true;
+            }
+        }
+        // Token tidak valid atau kadaluarsa -> hapus cookie browser
+        setRememberCookieRaw('', time() - 3600);
+    }
+
+    return false;
+}
+
+function verifySecretAgainstConfig($secret, $cfg) {
+    if (!is_string($secret) || $secret === '') return false;
+    if ($cfg['hash'] !== '') {
+        return password_verify($secret, $cfg['hash']);
+    }
+    if ($cfg['env_secret'] !== null && $cfg['env_secret'] !== '') {
+        return hash_equals($cfg['env_secret'], $secret);
+    }
+    return false;
+}
+
+function validateNewSecretInput($mode, $secret, $pinLength = 6) {
+    $secret = is_string($secret) ? $secret : '';
+    if ($mode === 'pin') {
+        $len = strlen($secret);
+        if (!preg_match('/^\d+$/', $secret)) {
+            return ['ok' => false, 'error' => 'PIN hanya boleh berisi angka (0–9).'];
+        }
+        if (!in_array($len, [4, 6, 8], true)) {
+            return ['ok' => false, 'error' => 'Panjang PIN harus 4, 6, atau 8 digit angka.'];
+        }
+        if ($pinLength && in_array((int)$pinLength, [4, 6, 8], true) && $len !== (int)$pinLength) {
+            return ['ok' => false, 'error' => "PIN harus terdiri dari {$pinLength} digit angka."];
+        }
+        return ['ok' => true, 'mode' => 'pin', 'pin_length' => $len, 'secret' => $secret];
+    }
+
+    $len = function_exists('mb_strlen') ? mb_strlen($secret, 'UTF-8') : strlen($secret);
+    if ($len < 4) {
+        return ['ok' => false, 'error' => 'Password minimal 4 karakter.'];
+    }
+    if (strlen($secret) > 128) {
+        return ['ok' => false, 'error' => 'Password terlalu panjang (maksimal 128 karakter).'];
+    }
+    return ['ok' => true, 'mode' => 'password', 'pin_length' => 6, 'secret' => $secret];
+}
+
+function issueRememberToken($db, &$cfg) {
+    $rawToken = bin2hex(random_bytes(32));
+    $exp = time() + (7 * 86400); // 7 hari
+    $now = time();
+    $cfg['tokens'][] = [
+        'hash' => hash('sha256', $rawToken),
+        'exp' => $exp,
+        'created' => $now
+    ];
+    // Batasi maksimal 10 perangkat aktif
+    if (count($cfg['tokens']) > 10) {
+        $cfg['tokens'] = array_slice($cfg['tokens'], -10);
+    }
+    saveAuthSetting($db, 'app_auth_tokens', json_encode(array_values($cfg['tokens'])));
+    setRememberCookieRaw($rawToken, $exp);
+}
+
+function revokeRememberToken($db, &$cfg, $revokeAll = false) {
+    if ($revokeAll) {
+        $cfg['tokens'] = [];
+    } else {
+        $rawToken = $_COOKIE['tugasin_remember'] ?? '';
+        if ($rawToken !== '' && is_string($rawToken)) {
+            $targetHash = hash('sha256', $rawToken);
+            $cfg['tokens'] = array_values(array_filter($cfg['tokens'], function($t) use ($targetHash) {
+                return !hash_equals($t['hash'], $targetHash);
+            }));
+        }
+    }
+    saveAuthSetting($db, 'app_auth_tokens', json_encode(array_values($cfg['tokens'])));
+    setRememberCookieRaw('', time() - 3600);
+}
+
+function getRateLimitStatus($cfg, $ipKey) {
+    $maxAttempts = 5;
+    $now = time();
+    $entry = $cfg['rate'][$ipKey] ?? ['attempts' => 0, 'lock_until' => 0, 'lock_level' => 0, 'last' => 0];
+    $lockUntil = (int)$entry['lock_until'];
+    if ($lockUntil > $now) {
+        return [
+            'locked' => true,
+            'retry_after' => $lockUntil - $now,
+            'remaining_attempts' => 0
+        ];
+    }
+    return [
+        'locked' => false,
+        'retry_after' => 0,
+        'remaining_attempts' => max(1, $maxAttempts - (int)$entry['attempts'])
+    ];
+}
+
+function recordFailedAuthAttempt($db, &$cfg, $ipKey) {
+    $maxAttempts = 5;
+    $cooldowns = [60, 300, 900]; // 1 menit, 5 menit, 15 menit
+    $now = time();
+    $entry = $cfg['rate'][$ipKey] ?? ['attempts' => 0, 'lock_until' => 0, 'lock_level' => 0, 'last' => 0];
+    $entry['attempts'] = (int)$entry['attempts'] + 1;
+    $entry['last'] = $now;
+
+    if ($entry['attempts'] >= $maxAttempts) {
+        $level = (int)$entry['lock_level'];
+        $cooldown = $cooldowns[min($level, count($cooldowns) - 1)];
+        $entry['lock_until'] = $now + $cooldown;
+        $entry['lock_level'] = $level + 1;
+        $entry['attempts'] = 0;
+    }
+
+    $cfg['rate'][$ipKey] = $entry;
+    saveAuthSetting($db, 'app_auth_rate', json_encode($cfg['rate']));
+    return getRateLimitStatus($cfg, $ipKey);
+}
+
+function clearFailedAuthAttempts($db, &$cfg, $ipKey) {
+    if (isset($cfg['rate'][$ipKey])) {
+        unset($cfg['rate'][$ipKey]);
+        saveAuthSetting($db, 'app_auth_rate', json_encode($cfg['rate']));
+    }
+}
+
 try {
     $db = getDbConnection();
+    startAuthSession();
+
+    $authCfg = loadAuthConfig($db);
+    $isAuthenticated = isAuthSessionValid($db, $authCfg);
+    $ipKey = getClientIpKey();
+
+    // ---------------------------------------------------------
+    // 0. AUTHENTICATION ENDPOINTS (PUBLIC / CONTROLLED)
+    // ---------------------------------------------------------
+    if ($action === 'auth_status') {
+        $rateStatus = getRateLimitStatus($authCfg, $ipKey);
+        echo json_encode([
+            'ok' => true,
+            'configured' => $authCfg['configured'],
+            'enabled' => $authCfg['enabled'],
+            'authenticated' => (!$authCfg['enabled'] && $authCfg['configured']) ? true : $isAuthenticated,
+            'session_authenticated' => $isAuthenticated,
+            'mode' => $authCfg['mode'],
+            'pin_length' => $authCfg['pin_length'],
+            'from_env' => $authCfg['from_env'],
+            'active_devices' => count($authCfg['tokens']),
+            'locked' => $rateStatus['locked'],
+            'retry_after' => $rateStatus['retry_after'],
+            'remaining_attempts' => $rateStatus['remaining_attempts']
+        ]);
+        exit;
+    }
+
+    if ($action === 'auth_setup') {
+        if ($authCfg['configured']) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'PIN/Password sudah dikonfigurasi. Silakan masuk atau ubah melalui menu Pengaturan.']);
+            exit;
+        }
+        $input = getJsonInput();
+        $mode = (($input['mode'] ?? 'pin') === 'password') ? 'password' : 'pin';
+        $secret = (string)($input['secret'] ?? '');
+        $confirm = (string)($input['confirm'] ?? '');
+        $pinLength = (int)($input['pin_length'] ?? 6);
+        $remember = !empty($input['remember']);
+
+        if ($secret !== $confirm) {
+            echo json_encode(['ok' => false, 'error' => 'Konfirmasi PIN/Password tidak cocok.']);
+            exit;
+        }
+
+        $validation = validateNewSecretInput($mode, $secret, $pinLength);
+        if (!$validation['ok']) {
+            echo json_encode(['ok' => false, 'error' => $validation['error']]);
+            exit;
+        }
+
+        $hash = password_hash($validation['secret'], PASSWORD_BCRYPT);
+        saveAuthSetting($db, 'app_auth_hash', $hash);
+        saveAuthSetting($db, 'app_auth_mode', $validation['mode']);
+        saveAuthSetting($db, 'app_auth_pin_length', (string)$validation['pin_length']);
+        saveAuthSetting($db, 'app_auth_enabled', '1');
+        saveAuthSetting($db, 'app_auth_updated_at', date('Y-m-d H:i:s'));
+
+        $authCfg = loadAuthConfig($db);
+        @session_regenerate_id(true);
+        $_SESSION['tugasin_auth'] = true;
+        $_SESSION['tugasin_auth_at'] = time();
+        if ($remember) {
+            issueRememberToken($db, $authCfg);
+        }
+
+        echo json_encode([
+            'ok' => true,
+            'message' => 'Verifikasi akses berhasil dibuat dan diaktifkan.',
+            'mode' => $validation['mode'],
+            'pin_length' => $validation['pin_length']
+        ]);
+        exit;
+    }
+
+    if ($action === 'auth_verify') {
+        if (!$authCfg['configured']) {
+            echo json_encode(['ok' => false, 'setup_required' => true, 'error' => 'Belum ada PIN/Password yang diatur. Silakan buat terlebih dahulu.']);
+            exit;
+        }
+
+        $rateStatus = getRateLimitStatus($authCfg, $ipKey);
+        if ($rateStatus['locked']) {
+            http_response_code(429);
+            echo json_encode([
+                'ok' => false,
+                'locked' => true,
+                'retry_after' => $rateStatus['retry_after'],
+                'remaining_attempts' => 0,
+                'error' => "Terlalu banyak percobaan gagal. Silakan coba lagi dalam {$rateStatus['retry_after']} detik."
+            ]);
+            exit;
+        }
+
+        $input = getJsonInput();
+        $secret = (string)($input['secret'] ?? '');
+        $remember = !empty($input['remember']);
+
+        if (verifySecretAgainstConfig($secret, $authCfg)) {
+            clearFailedAuthAttempts($db, $authCfg, $ipKey);
+            @session_regenerate_id(true);
+            $_SESSION['tugasin_auth'] = true;
+            $_SESSION['tugasin_auth_at'] = time();
+            if ($remember) {
+                issueRememberToken($db, $authCfg);
+            }
+            echo json_encode([
+                'ok' => true,
+                'authenticated' => true,
+                'message' => 'Verifikasi berhasil. Membuka TugasIn...'
+            ]);
+            exit;
+        }
+
+        $newRate = recordFailedAuthAttempt($db, $authCfg, $ipKey);
+        $label = ($authCfg['mode'] === 'pin') ? 'PIN' : 'Password';
+        if ($newRate['locked']) {
+            http_response_code(429);
+            echo json_encode([
+                'ok' => false,
+                'locked' => true,
+                'retry_after' => $newRate['retry_after'],
+                'remaining_attempts' => 0,
+                'error' => "{$label} salah terlalu sering. Akses dikunci sementara selama {$newRate['retry_after']} detik."
+            ]);
+        } else {
+            http_response_code(401);
+            echo json_encode([
+                'ok' => false,
+                'locked' => false,
+                'retry_after' => 0,
+                'remaining_attempts' => $newRate['remaining_attempts'],
+                'error' => "{$label} salah. Sisa percobaan: {$newRate['remaining_attempts']} kali."
+            ]);
+        }
+        exit;
+    }
+
+    if ($action === 'auth_logout') {
+        $input = getJsonInput();
+        $revokeAll = !empty($input['revoke_all']);
+        if ($revokeAll && !$isAuthenticated && $authCfg['enabled']) {
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'auth_required' => true, 'error' => 'Akses ditolak.']);
+            exit;
+        }
+        revokeRememberToken($db, $authCfg, $revokeAll);
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            @setcookie(session_name(), '', [
+                'expires' => time() - 3600,
+                'path' => $params['path'] ?: '/',
+                'domain' => $params['domain'] ?: '',
+                'secure' => (bool)$params['secure'],
+                'httponly' => true,
+                'samesite' => 'Lax'
+            ]);
+        }
+        @session_destroy();
+        echo json_encode(['ok' => true, 'message' => $revokeAll ? 'Semua perangkat telah diputuskan.' : 'TugasIn berhasil dikunci.']);
+        exit;
+    }
+
+    if ($action === 'auth_update') {
+        if ($authCfg['enabled'] && !$isAuthenticated) {
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'auth_required' => true, 'error' => 'Silakan verifikasi PIN/Password terlebih dahulu.']);
+            exit;
+        }
+        $input = getJsonInput();
+        $subAction = $input['sub_action'] ?? 'change_secret';
+        $currentSecret = (string)($input['current_secret'] ?? '');
+
+        if ($authCfg['configured'] && !verifySecretAgainstConfig($currentSecret, $authCfg)) {
+            $label = ($authCfg['mode'] === 'pin') ? 'PIN' : 'Password';
+            echo json_encode(['ok' => false, 'error' => "{$label} saat ini tidak sesuai."]);
+            exit;
+        }
+
+        if ($subAction === 'revoke_devices') {
+            revokeRememberToken($db, $authCfg, true);
+            echo json_encode(['ok' => true, 'active_devices' => 0, 'message' => 'Semua perangkat yang diingat telah diputuskan.']);
+            exit;
+        }
+
+        if ($subAction === 'toggle_enabled') {
+            if ($authCfg['from_env']) {
+                echo json_encode(['ok' => false, 'error' => 'PIN/Password dikelola melalui konfigurasi server (env/config.php).']);
+                exit;
+            }
+            $newEnabled = !empty($input['enabled']);
+            saveAuthSetting($db, 'app_auth_enabled', $newEnabled ? '1' : '0');
+            if (!$newEnabled) {
+                revokeRememberToken($db, $authCfg, true);
+            }
+            echo json_encode([
+                'ok' => true,
+                'enabled' => $newEnabled,
+                'message' => $newEnabled ? 'Verifikasi akses diaktifkan.' : 'Verifikasi akses dinonaktifkan.'
+            ]);
+            exit;
+        }
+
+        // Default: change_secret
+        $newMode = (($input['mode'] ?? 'pin') === 'password') ? 'password' : 'pin';
+        $newSecret = (string)($input['new_secret'] ?? '');
+        $confirmSecret = (string)($input['confirm_secret'] ?? '');
+        $newPinLength = (int)($input['pin_length'] ?? 6);
+        $enableAfter = array_key_exists('enabled', $input) ? !empty($input['enabled']) : true;
+
+        if ($newSecret !== $confirmSecret) {
+            echo json_encode(['ok' => false, 'error' => 'Konfirmasi PIN/Password baru tidak cocok.']);
+            exit;
+        }
+
+        $validation = validateNewSecretInput($newMode, $newSecret, $newPinLength);
+        if (!$validation['ok']) {
+            echo json_encode(['ok' => false, 'error' => $validation['error']]);
+            exit;
+        }
+
+        $hash = password_hash($validation['secret'], PASSWORD_BCRYPT);
+        saveAuthSetting($db, 'app_auth_hash', $hash);
+        saveAuthSetting($db, 'app_auth_mode', $validation['mode']);
+        saveAuthSetting($db, 'app_auth_pin_length', (string)$validation['pin_length']);
+        saveAuthSetting($db, 'app_auth_enabled', $enableAfter ? '1' : '0');
+        saveAuthSetting($db, 'app_auth_updated_at', date('Y-m-d H:i:s'));
+
+        // Putuskan token remember lama demi keamanan & jaga sesi aktif saat ini
+        revokeRememberToken($db, $authCfg, true);
+        @session_regenerate_id(true);
+        $_SESSION['tugasin_auth'] = true;
+        $_SESSION['tugasin_auth_at'] = time();
+
+        echo json_encode([
+            'ok' => true,
+            'mode' => $validation['mode'],
+            'pin_length' => $validation['pin_length'],
+            'enabled' => $enableAfter,
+            'active_devices' => 0,
+            'message' => ($validation['mode'] === 'pin' ? "PIN {$validation['pin_length']} digit" : 'Password') . ' berhasil diperbarui.'
+        ]);
+        exit;
+    }
 
     // ---------------------------------------------------------
     // 1. PING & HEALTH CHECK
     // ---------------------------------------------------------
     if ($action === 'ping') {
+        if ($authCfg['enabled'] && !$isAuthenticated) {
+            echo json_encode([
+                'ok' => true,
+                'database' => 'MySQL (tugasin_db)',
+                'connected' => true,
+                'auth_required' => true,
+                'timestamp' => time()
+            ]);
+            exit;
+        }
         $taskCount = $db->query("SELECT count(*) FROM `tasks` WHERE `dihapus_pada` IS NULL")->fetchColumn();
         echo json_encode([
             'ok' => true,
@@ -174,6 +728,20 @@ try {
             'connected' => true,
             'active_tasks' => (int)$taskCount,
             'timestamp' => time()
+        ]);
+        exit;
+    }
+
+    // ---------------------------------------------------------
+    // GLOBAL AUTH GUARD FOR ALL DATA & MUTATION ENDPOINTS
+    // ---------------------------------------------------------
+    if ($authCfg['enabled'] && !$isAuthenticated) {
+        http_response_code(401);
+        echo json_encode([
+            'ok' => false,
+            'auth_required' => true,
+            'configured' => $authCfg['configured'],
+            'error' => 'Akses ditolak. Silakan verifikasi PIN/Password terlebih dahulu.'
         ]);
         exit;
     }
@@ -303,6 +871,9 @@ try {
         foreach ($rawSettings as $s) {
             $key = $s['kunci'];
             $val = $s['nilai'];
+            if (isProtectedSettingKey($key)) {
+                continue;
+            }
             if ($key === 'telegram_enabled') {
                 $settings[$key] = ($val === '1' || $val === 'true');
             } elseif ($key === 'default_reminder_hours') {
@@ -314,6 +885,12 @@ try {
                 $settings[$key] = $val;
             }
         }
+        $settings['app_auth_configured'] = $authCfg['configured'];
+        $settings['app_auth_enabled'] = $authCfg['enabled'];
+        $settings['app_auth_mode'] = $authCfg['mode'];
+        $settings['app_auth_pin_length'] = $authCfg['pin_length'];
+        $settings['app_auth_active_devices'] = count($authCfg['tokens']);
+        $settings['app_auth_from_env'] = $authCfg['from_env'];
 
         ensureScheduleTablesExist($db);
 
@@ -846,6 +1423,9 @@ try {
             ");
 
             foreach ($input as $k => $v) {
+                if (isProtectedSettingKey($k)) {
+                    continue;
+                }
                 if (is_array($v) || is_object($v)) {
                     $valStr = json_encode($v);
                 } elseif (is_bool($v)) {
@@ -1583,6 +2163,9 @@ try {
                 ON DUPLICATE KEY UPDATE nilai = VALUES(nilai)
             ");
             foreach ($payload['settings'] as $k => $v) {
+                if (isProtectedSettingKey($k)) {
+                    continue;
+                }
                 $valStr = (is_array($v) || is_object($v)) ? json_encode($v) : (is_bool($v) ? ($v ? '1' : '0') : (string)$v);
                 $setStmt->execute([':kunci' => $k, ':nilai' => $valStr]);
             }
@@ -1597,6 +2180,13 @@ try {
     // 10. RESET DATABASE (Ke Null Data / Kosongkan Semua)
     // ---------------------------------------------------------
     if ($action === 'clear_all_data') {
+        // Pertahankan pengaturan keamanan PIN/Password agar pengguna tidak terkunci keluar
+        $savedAuthRows = [];
+        try {
+            $authRowsStmt = $db->query("SELECT kunci, nilai FROM `settings` WHERE kunci LIKE 'app_auth_%'");
+            $savedAuthRows = $authRowsStmt->fetchAll() ?: [];
+        } catch (Exception $e) {}
+
         // Hapus berkas fisik lampiran dari disk
         $attStmt = $db->query("SELECT id, storage_path FROM task_attachments");
         $atts = $attStmt->fetchAll();
@@ -1629,6 +2219,9 @@ try {
             ('snooze_minutes', '15'),
             ('timezone', 'Asia/Jakarta');
         ");
+        foreach ($savedAuthRows as $row) {
+            saveAuthSetting($db, $row['kunci'], $row['nilai']);
+        }
         $db->exec("SET FOREIGN_KEY_CHECKS = 1;");
 
         echo json_encode(['ok' => true, 'message' => 'Seluruh data tugas, matakuliah, semester, dan proyek berhasil dikosongkan (null data).']);
@@ -1641,6 +2234,13 @@ try {
     if ($action === 'reset_database') {
         $sqlFile = __DIR__ . '/database.sql';
         if (file_exists($sqlFile)) {
+            // Pertahankan pengaturan keamanan PIN/Password
+            $savedAuthRows = [];
+            try {
+                $authRowsStmt = $db->query("SELECT kunci, nilai FROM `settings` WHERE kunci LIKE 'app_auth_%'");
+                $savedAuthRows = $authRowsStmt->fetchAll() ?: [];
+            } catch (Exception $e) {}
+
             // Hapus berkas fisik lampiran lama
             $attStmt = $db->query("SELECT id, storage_path FROM task_attachments");
             $atts = $attStmt->fetchAll();
@@ -1663,6 +2263,9 @@ try {
 
             $sql = file_get_contents($sqlFile);
             $db->exec($sql);
+            foreach ($savedAuthRows as $row) {
+                saveAuthSetting($db, $row['kunci'], $row['nilai']);
+            }
             echo json_encode(['ok' => true, 'message' => 'Database MySQL berhasil diatur ulang ke data demo bawaan.']);
             exit;
         } else {

@@ -108,14 +108,17 @@ class App {
     this.renderTopStats();
     this.renderCurrentView();
 
-    // Await store's initial fetch from MySQL
-    if (this.store.initPromise) {
-      await this.store.initPromise;
-      this.updateDbStatusUi();
-      this.renderSidebar();
-      this.renderTopStats();
-      this.renderCurrentView();
+    // Wait for root access verification (PIN / Password) before loading data
+    if (window.authGate) {
+      await window.authGate.init();
     }
+
+    // Fetch store data from MySQL only after verification succeeds
+    await this.store.fetchFromBackend();
+    this.updateDbStatusUi();
+    this.renderSidebar();
+    this.renderTopStats();
+    this.renderCurrentView();
   }
 
   updateDbStatusUi() {
@@ -134,6 +137,20 @@ class App {
   bindEvents() {
     // Keyboard shortcuts & Navigation
     window.addEventListener('keydown', (e) => {
+      // Disable app shortcuts while root verification gate is locked
+      if (document.documentElement.classList.contains('auth-locked')) {
+        return;
+      }
+
+      // Quick lock shortcut: Alt+L
+      if (e.altKey && (e.key === 'l' || e.key === 'L')) {
+        if (window.authGate && window.authGate.status && window.authGate.status.configured && window.authGate.status.enabled) {
+          e.preventDefault();
+          window.authGate.lock(true);
+          return;
+        }
+      }
+
       // Lightbox modal keyboard navigation (Task 4.4, 4.6, 4.9)
       const previewModal = document.getElementById('image-preview-modal');
       const isPreviewOpen = previewModal && previewModal.style.display !== 'none';
@@ -601,6 +618,9 @@ class App {
     }
     if (btn) {
       btn.title = target === 'dark' ? 'Beralih ke Mode Terang (Glassline)' : 'Beralih ke Mode Gelap (Graphite)';
+    }
+    if (window.authGate && typeof window.authGate.syncThemeButton === 'function') {
+      window.authGate.syncThemeButton();
     }
 
     // Update settings view cards in-place without rebuilding DOM mid-transition
@@ -1797,6 +1817,112 @@ class App {
           </div>
         </div>
 
+        <!-- Security & Access Verification Card (PIN / Password) -->
+        <div class="card">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <div>
+              <div class="h3" style="margin-bottom: 4px; display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-shield-halved" style="color: var(--color-tertiary);"></i>
+                <span>Keamanan & Verifikasi Akses</span>
+              </div>
+              <div style="font-size: 0.82rem; color: var(--color-secondary);">
+                Kelola halaman verifikasi PIN atau Password yang muncul sebelum mengakses TugasIn.
+              </div>
+            </div>
+            <span class="tg-status-indicator">
+              <span class="status-dot ${settings.app_auth_enabled ? 'active' : ''}"></span>
+              ${settings.app_auth_enabled ? 'Proteksi Aktif' : 'Nonaktif'}
+            </span>
+          </div>
+
+          <div class="security-status-grid">
+            <div class="security-stat-box">
+              <div class="security-stat-label">Metode Aktif</div>
+              <div class="security-stat-value">${settings.app_auth_mode === 'password' ? 'Password' : `PIN ${settings.app_auth_pin_length || 6} Digit`}</div>
+            </div>
+            <div class="security-stat-box">
+              <div class="security-stat-label">Perangkat Diingat</div>
+              <div class="security-stat-value">${Number(settings.app_auth_active_devices || 0)} Perangkat</div>
+            </div>
+            <div class="security-stat-box">
+              <div class="security-stat-label">Sumber Konfigurasi</div>
+              <div class="security-stat-value">${settings.app_auth_from_env ? 'Server Config' : 'Database MySQL'}</div>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;">
+            ${settings.app_auth_enabled ? `
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.authGate.lock(true)">
+                <i class="fa-solid fa-lock"></i> Kunci Sekarang
+              </button>
+            ` : ''}
+            ${Number(settings.app_auth_active_devices || 0) > 0 ? `
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.revokeRememberedDevices()">
+                <i class="fa-solid fa-mobile-screen-button"></i> Putuskan Semua Perangkat
+              </button>
+            ` : ''}
+            ${!settings.app_auth_from_env && settings.app_auth_configured ? `
+              <button type="button" class="btn ${settings.app_auth_enabled ? 'btn-danger' : 'btn-primary'} btn-sm" onclick="window.app.toggleSecurityEnabled(${!settings.app_auth_enabled})">
+                <i class="fa-solid ${settings.app_auth_enabled ? 'fa-lock-open' : 'fa-shield-halved'}"></i>
+                ${settings.app_auth_enabled ? 'Nonaktifkan Verifikasi' : 'Aktifkan Verifikasi'}
+              </button>
+            ` : ''}
+          </div>
+
+          ${settings.app_auth_from_env ? `
+            <div class="mono-label" style="font-size: 0.78rem; color: var(--color-secondary); padding: 10px 12px; background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-sm);">
+              PIN/Password saat ini dikelola melalui konstanta server / environment variable (<code>APP_ACCESS_PIN</code> atau <code>APP_ACCESS_PASSWORD</code>).
+            </div>
+          ` : `
+            <form onsubmit="window.app.saveSecuritySettings(event)" style="display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid var(--color-border-subtle);">
+              <div style="font-weight: 600; font-size: 0.88rem; color: var(--color-primary);">
+                Ubah PIN atau Password Akses
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">${settings.app_auth_mode === 'password' ? 'Password Saat Ini *' : 'PIN Saat Ini *'}</label>
+                <input type="password" id="sec-current-secret" placeholder="Masukkan ${settings.app_auth_mode === 'password' ? 'password' : 'PIN'} aktif saat ini" autocomplete="current-password" required>
+              </div>
+
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                <div class="form-group">
+                  <label class="form-label">Metode Baru</label>
+                  <select id="sec-new-mode" onchange="window.app.onSecurityModeChange()">
+                    <option value="pin" ${settings.app_auth_mode !== 'password' ? 'selected' : ''}>PIN Angka</option>
+                    <option value="password" ${settings.app_auth_mode === 'password' ? 'selected' : ''}>Password</option>
+                  </select>
+                </div>
+                <div class="form-group" id="sec-pin-length-wrap" style="${settings.app_auth_mode === 'password' ? 'display: none;' : ''}">
+                  <label class="form-label">Panjang PIN</label>
+                  <select id="sec-pin-length" onchange="window.app.onSecurityModeChange()">
+                    <option value="4" ${Number(settings.app_auth_pin_length || 6) === 4 ? 'selected' : ''}>4 Digit</option>
+                    <option value="6" ${Number(settings.app_auth_pin_length || 6) === 6 ? 'selected' : ''}>6 Digit</option>
+                    <option value="8" ${Number(settings.app_auth_pin_length || 6) === 8 ? 'selected' : ''}>8 Digit</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                <div class="form-group">
+                  <label class="form-label" id="sec-new-secret-label">${settings.app_auth_mode === 'password' ? 'Password Baru *' : 'PIN Baru *'}</label>
+                  <input type="password" id="sec-new-secret" placeholder="${settings.app_auth_mode === 'password' ? 'Minimal 4 karakter' : `${settings.app_auth_pin_length || 6} digit angka`}" autocomplete="new-password" required>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" id="sec-confirm-secret-label">${settings.app_auth_mode === 'password' ? 'Ulangi Password Baru *' : 'Ulangi PIN Baru *'}</label>
+                  <input type="password" id="sec-confirm-secret" placeholder="Konfirmasi nilai baru" autocomplete="new-password" required>
+                </div>
+              </div>
+
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <button type="submit" class="btn btn-primary btn-sm">
+                  <i class="fa-solid fa-floppy-disk"></i> Simpan Verifikasi Baru
+                </button>
+              </div>
+              <div id="sec-feedback" class="mono-label" style="font-size: 0.78rem;"></div>
+            </form>
+          `}
+        </div>
+
         <!-- Telegram Configuration Box -->
         <div class="card">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
@@ -2110,6 +2236,16 @@ class App {
     `;
 
     container.innerHTML = html;
+    if (window.CustomSelect) {
+      CustomSelect.enhance('#sec-new-mode', {
+        size: 'md',
+        onChange: () => this.onSecurityModeChange()
+      });
+      CustomSelect.enhance('#sec-pin-length', {
+        size: 'md',
+        onChange: () => this.onSecurityModeChange()
+      });
+    }
     setTimeout(() => this.checkCronStatus(), 50);
   }
 
@@ -3226,6 +3362,154 @@ class App {
 
     this.closeModal('project-modal');
     if (this.currentView === 'project') this.renderProjectsView();
+  }
+
+  // --- SECURITY & ACCESS VERIFICATION SETTINGS ---
+  onSecurityModeChange() {
+    const mode = document.getElementById('sec-new-mode')?.value || 'pin';
+    const pinLenWrap = document.getElementById('sec-pin-length-wrap');
+    const pinLen = document.getElementById('sec-pin-length')?.value || '6';
+    const newLabel = document.getElementById('sec-new-secret-label');
+    const confirmLabel = document.getElementById('sec-confirm-secret-label');
+    const newInput = document.getElementById('sec-new-secret');
+
+    if (pinLenWrap) pinLenWrap.style.display = mode === 'password' ? 'none' : '';
+    if (newLabel) newLabel.textContent = mode === 'password' ? 'Password Baru *' : 'PIN Baru *';
+    if (confirmLabel) confirmLabel.textContent = mode === 'password' ? 'Ulangi Password Baru *' : 'Ulangi PIN Baru *';
+    if (newInput) {
+      newInput.placeholder = mode === 'password' ? 'Minimal 4 karakter' : `${pinLen} digit angka`;
+    }
+  }
+
+  async saveSecuritySettings(e) {
+    e.preventDefault();
+    const currentSecret = document.getElementById('sec-current-secret')?.value || '';
+    const mode = document.getElementById('sec-new-mode')?.value || 'pin';
+    const pinLength = parseInt(document.getElementById('sec-pin-length')?.value || '6', 10);
+    const newSecret = document.getElementById('sec-new-secret')?.value || '';
+    const confirmSecret = document.getElementById('sec-confirm-secret')?.value || '';
+    const feedback = document.getElementById('sec-feedback');
+
+    if (mode === 'pin' && (!/^\d+$/.test(newSecret) || newSecret.length !== pinLength)) {
+      if (feedback) {
+        feedback.style.color = 'var(--color-danger)';
+        feedback.textContent = `✕ PIN baru harus terdiri dari ${pinLength} digit angka.`;
+      }
+      return;
+    }
+    if (mode === 'password' && newSecret.length < 4) {
+      if (feedback) {
+        feedback.style.color = 'var(--color-danger)';
+        feedback.textContent = '✕ Password baru minimal 4 karakter.';
+      }
+      return;
+    }
+    if (newSecret !== confirmSecret) {
+      if (feedback) {
+        feedback.style.color = 'var(--color-danger)';
+        feedback.textContent = '✕ Konfirmasi PIN/Password baru tidak cocok.';
+      }
+      return;
+    }
+
+    if (feedback) {
+      feedback.style.color = 'var(--color-secondary)';
+      feedback.textContent = 'Menyimpan perubahan keamanan...';
+    }
+
+    const res = await this.store.sendToBackend('auth_update', {
+      sub_action: 'change_secret',
+      current_secret: currentSecret,
+      mode,
+      pin_length: pinLength,
+      new_secret: newSecret,
+      confirm_secret: confirmSecret,
+      enabled: true
+    });
+
+    if (res && res.ok) {
+      this.store.data.settings = {
+        ...this.store.data.settings,
+        app_auth_configured: true,
+        app_auth_enabled: true,
+        app_auth_mode: res.mode,
+        app_auth_pin_length: res.pin_length,
+        app_auth_active_devices: 0
+      };
+      if (window.authGate) {
+        window.authGate.status = {
+          ...window.authGate.status,
+          configured: true,
+          enabled: true,
+          mode: res.mode,
+          pin_length: res.pin_length,
+          active_devices: 0
+        };
+        window.authGate.updateAppLockButtonVisibility();
+      }
+      this.showToast(res.message || 'Verifikasi akses berhasil diperbarui.', 'success');
+      this.renderSettingsView();
+    } else if (feedback) {
+      feedback.style.color = 'var(--color-danger)';
+      feedback.textContent = '✕ ' + (res?.error || 'Gagal memperbarui verifikasi akses.');
+    }
+  }
+
+  async toggleSecurityEnabled(enable) {
+    const settings = this.store.getSettings();
+    const label = settings.app_auth_mode === 'password' ? 'password' : 'PIN';
+    const currentSecret = prompt(
+      enable
+        ? `Masukkan ${label} Anda untuk mengaktifkan kembali verifikasi akses:`
+        : `Masukkan ${label} Anda untuk menonaktifkan verifikasi akses:`
+    );
+    if (currentSecret === null) return;
+
+    const res = await this.store.sendToBackend('auth_update', {
+      sub_action: 'toggle_enabled',
+      current_secret: currentSecret,
+      enabled: Boolean(enable)
+    });
+
+    if (res && res.ok) {
+      this.store.data.settings = {
+        ...this.store.data.settings,
+        app_auth_enabled: Boolean(res.enabled),
+        app_auth_active_devices: res.enabled ? this.store.data.settings.app_auth_active_devices : 0
+      };
+      if (window.authGate) {
+        window.authGate.status.enabled = Boolean(res.enabled);
+        window.authGate.updateAppLockButtonVisibility();
+      }
+      this.showToast(res.message || 'Status verifikasi diperbarui.', 'success');
+      this.renderSettingsView();
+    } else {
+      this.showToast(res?.error || 'Gagal mengubah status verifikasi.', 'error');
+    }
+  }
+
+  async revokeRememberedDevices() {
+    const settings = this.store.getSettings();
+    const label = settings.app_auth_mode === 'password' ? 'password' : 'PIN';
+    const currentSecret = prompt(`Masukkan ${label} Anda untuk memutuskan semua perangkat yang diingat:`);
+    if (currentSecret === null) return;
+
+    const res = await this.store.sendToBackend('auth_update', {
+      sub_action: 'revoke_devices',
+      current_secret: currentSecret
+    });
+
+    if (res && res.ok) {
+      this.store.data.settings = {
+        ...this.store.data.settings,
+        app_auth_active_devices: 0
+      };
+      if (window.authGate) window.authGate.status.active_devices = 0;
+      this.showToast(res.message || 'Semua perangkat berhasil diputuskan.', 'success');
+      this.renderSettingsView();
+    } else {
+      this.showToast(res?.error || 'Gagal memutuskan perangkat.', 'error');
+    }
   }
 
   // --- TELEGRAM & SETTINGS ---

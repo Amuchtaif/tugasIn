@@ -15,6 +15,7 @@
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link rel="stylesheet" href="css/style.css?v=3.0">
+  <link rel="stylesheet" href="css/auth.css?v=1.0">
   <link rel="shortcut icon" href="assets/images/favicon.ico" type="image/x-icon">
   <script>
     (function () {
@@ -26,6 +27,9 @@
         metaThemeColor.setAttribute('content', saved === 'dark' ? '#17191C' : '#FFFFFF');
       }
       
+      // Lock root view on frame 0 until server-side session verification completes
+      document.documentElement.classList.add('auth-locked');
+
       // Preserve sidebar collapsed state before DOM renders to prevent layout flicker
       if (window.innerWidth > 900 && localStorage.getItem('tugasin_sidebar_collapsed') === 'true') {
         document.documentElement.classList.add('sidebar-init-collapsed');
@@ -35,6 +39,9 @@
 </head>
 
 <body>
+
+  <!-- ROOT ACCESS VERIFICATION GATE (PIN / PASSWORD) -->
+  <div id="auth-gate" class="auth-gate" aria-live="polite"></div>
 
   <div id="app-root">
     <!-- Mobile Sidebar Backdrop Overlay -->
@@ -134,6 +141,12 @@
             <span>Pengaturan & Database</span>
           </div>
         </div>
+        <div id="sidebar-lock-btn" class="nav-item sidebar-nav-item" style="display: none;" onclick="window.authGate.lock(true)" title="Kunci Akses TugasIn (Alt+L)">
+          <div class="nav-item-left">
+            <i class="fa-solid fa-lock" style="width: 16px; text-align: center;"></i>
+            <span>Kunci TugasIn</span>
+          </div>
+        </div>
         <div
           style="padding: 6px 10px 4px; display: flex; align-items: center; justify-content: space-between; font-size: 0.72rem; color: var(--color-muted); font-family: var(--font-mono);">
           <span style="display: flex; align-items: center; gap: 6px;">
@@ -188,6 +201,12 @@
           <!-- Mobile Search Toggle Button (Hanya tampil di Mobile) -->
           <button id="mobile-search-toggle-btn" class="btn btn-secondary btn-icon mobile-search-btn" onclick="window.app.toggleMobileSearch()" title="Cari Tugas">
             <i class="fa-solid fa-magnifying-glass"></i>
+          </button>
+
+          <!-- Lock Access Button (Hanya tampil saat verifikasi akses aktif) -->
+          <button id="lock-app-btn" class="btn btn-secondary btn-icon" style="display: none;" onclick="window.authGate.lock(true)"
+            title="Kunci Akses TugasIn (Alt+L)" aria-label="Kunci TugasIn">
+            <i class="fa-solid fa-lock"></i>
           </button>
 
           <!-- Theme Switcher Toggle (Glassline Light Mode / Graphite Dark Mode) -->
@@ -964,12 +983,13 @@
   <!-- Core Scripts -->
   <script src="js/button.js?v=2.6"></script>
   <script src="js/form-controls.js?v=2.6"></script>
-  <script src="js/store.js?v=2.6"></script>
+  <script src="js/auth.js?v=1.0"></script>
+  <script src="js/store.js?v=2.7"></script>
   <script src="js/telegram.js?v=2.6"></script>
   <script src="js/list-view.js?v=2.6"></script>
   <script src="js/kanban-view.js?v=2.6"></script>
   <script src="js/calendar-view.js?v=2.6"></script>
-  <script src="js/app.js?v=2.8"></script>
+  <script src="js/app.js?v=2.9"></script>
 
 </body>
 

@@ -213,8 +213,12 @@ class TelegramService {
         tgMsg += `📝 <b>Catatan:</b> ${schedule.keterangan}\n`;
       }
 
+      const appUrl = (settings.app_url && /^https?:\/\//i.test(settings.app_url.trim()))
+        ? settings.app_url.trim().replace(/\/+$/, '') + '/'
+        : `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}`;
+
       tgMsg += `\n⏳ <i>Perkuliahan dimulai ${diffMins} menit lagi. Persiapkan modul dan catatan Anda!</i>\n\n` +
-        `Buka TugasIn: http://localhost/tugasIn/`;
+        `Buka TugasIn: ${appUrl}`;
 
       this.sendTelegramMessage(tgMsg).catch(console.error);
     }

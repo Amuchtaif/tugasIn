@@ -2007,6 +2007,14 @@ class App {
               <div id="tg-detect-feedback" class="mono-label" style="font-size: 0.78rem; margin-top: 4px;"></div>
             </div>
 
+            <div class="form-group">
+              <label class="form-label">URL Aplikasi (Link di Notifikasi Telegram)</label>
+              <input type="url" id="setting-app-url" value="${this.escapeHtml(settings.app_url || `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}`)}" placeholder="Contoh: https://tugasin.domainanda.com/">
+              <div class="mono-label" style="font-size: 0.76rem; color: var(--color-muted); margin-top: 4px;">
+                Terdeteksi otomatis dari domain saat ini. Digunakan oleh bot & cron 24/7 untuk tautan "Buka TugasIn".
+              </div>
+            </div>
+
             <label class="custom-switch" style="padding: 6px 0;">
               <input type="checkbox" id="setting-tg-enabled" ${settings.telegram_enabled ? 'checked' : ''}>
               <span class="custom-switch-track"><span class="custom-switch-thumb"></span></span>
@@ -3884,6 +3892,10 @@ class App {
     const token = document.getElementById('setting-tg-token').value.trim();
     const chatId = document.getElementById('setting-tg-chatid').value.trim();
     const enabled = document.getElementById('setting-tg-enabled').checked;
+    const rawAppUrl = (document.getElementById('setting-app-url')?.value || '').trim();
+    const appUrl = rawAppUrl && /^https?:\/\//i.test(rawAppUrl)
+      ? rawAppUrl.replace(/\/+$/, '') + '/'
+      : `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}`;
 
     const feedback = document.getElementById('tg-test-feedback');
     if (feedback) {
@@ -3894,7 +3906,8 @@ class App {
     const res = await this.store.updateSettings({
       telegram_bot_token: token,
       telegram_chat_id: chatId,
-      telegram_enabled: enabled
+      telegram_enabled: enabled,
+      app_url: appUrl
     });
 
     if (feedback) {

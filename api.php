@@ -102,6 +102,42 @@ function callTelegramApi($token, $method, $params = []) {
     return $data ?: ['ok' => false, 'error' => 'Respon Telegram tidak dapat dibaca.', 'raw' => $response];
 }
 
+// Helper to detect current public base URL when accessed via HTTP
+function detectCurrentAppUrl() {
+    if (empty($_SERVER['HTTP_HOST'])) {
+        return '';
+    }
+    $host = $_SERVER['HTTP_HOST'];
+    $isHttps = (
+        (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
+        (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) ||
+        (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower(trim(explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO'])[0])) === 'https')
+    );
+    $scheme = $isHttps ? 'https' : 'http';
+    $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+    return "{$scheme}://{$host}{$scriptDir}/";
+}
+
+function isLocalUrl($url) {
+    if (empty($url)) return true;
+    $host = parse_url($url, PHP_URL_HOST);
+    if (!$host) return true;
+    $hostLower = strtolower($host);
+    return ($hostLower === 'localhost' || $hostLower === '127.0.0.1' || $hostLower === '::1');
+}
+
+function resolveAppUrl($settingsRaw = []) {
+    $configured = trim((string)($settingsRaw['app_url'] ?? ''));
+    if ($configured !== '' && preg_match('#^https?://#i', $configured)) {
+        return rtrim($configured, '/') . '/';
+    }
+    $detected = detectCurrentAppUrl();
+    if ($detected !== '') {
+        return $detected;
+    }
+    return 'http://localhost/tugasIn/';
+}
+
 // Helper to remove physical attachment and thumbnail files from disk
 function deletePhysicalAttachmentFiles($storagePath, $id) {
     $baseUploadDir = __DIR__ . '/uploads/attachments/';
@@ -871,6 +907,7 @@ try {
             'telegram_bot_token' => '',
             'telegram_chat_id' => '',
             'telegram_enabled' => false,
+            'app_url' => '',
             'default_reminder_hours' => [72, 24, 2],
             'snooze_minutes' => 15,
             'timezone' => 'Asia/Jakarta'
@@ -891,6 +928,16 @@ try {
             } else {
                 $settings[$key] = $val;
             }
+        }
+        $detectedAppUrl = detectCurrentAppUrl();
+        if (!empty($detectedAppUrl) && !isLocalUrl($detectedAppUrl) && isLocalUrl($settings['app_url'])) {
+            $settings['app_url'] = $detectedAppUrl;
+            try {
+                $saveUrlStmt = $db->prepare("INSERT INTO settings (kunci, nilai) VALUES ('app_url', :nilai) ON DUPLICATE KEY UPDATE nilai = VALUES(nilai)");
+                $saveUrlStmt->execute([':nilai' => $detectedAppUrl]);
+            } catch (Exception $e) {}
+        } elseif (empty($settings['app_url']) && !empty($detectedAppUrl)) {
+            $settings['app_url'] = $detectedAppUrl;
         }
         $settings['app_auth_configured'] = $authCfg['configured'];
         $settings['app_auth_enabled'] = $authCfg['enabled'];
@@ -1381,10 +1428,11 @@ try {
             exit;
         }
 
-        $settingsStmt = $db->query("SELECT kunci, nilai FROM settings WHERE kunci IN ('telegram_bot_token', 'telegram_chat_id', 'telegram_enabled')");
+        $settingsStmt = $db->query("SELECT kunci, nilai FROM settings WHERE kunci IN ('telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'app_url')");
         $settingsRaw = $settingsStmt->fetchAll(PDO::FETCH_KEY_PAIR);
         $token = $settingsRaw['telegram_bot_token'] ?? '';
         $chatId = $settingsRaw['telegram_chat_id'] ?? '';
+        $appUrl = resolveAppUrl($settingsRaw);
 
         if (empty($token) || empty($chatId)) {
             echo json_encode(['ok' => false, 'error' => 'Bot Token atau Chat ID Telegram belum disetel di Pengaturan TugasIn.']);
@@ -1411,7 +1459,7 @@ try {
         }
 
         $msg .= "\n⏳ <i>Perkuliahan akan dimulai dalam {$durLabel} ({$startTime} WIB). Segera siapkan materi & kehadiran Anda!</i>\n\n"
-             . "Buka TugasIn: http://localhost/tugasIn/";
+             . "Buka TugasIn: {$appUrl}";
 
         $result = callTelegramApi($token, 'sendMessage', [
             'chat_id' => $chatId,

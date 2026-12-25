@@ -24,8 +24,27 @@ try {
     $db = getDbConnection();
 
     // 1. Fetch Settings
-    $settingsStmt = $db->query("SELECT kunci, nilai FROM settings WHERE kunci IN ('telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'default_reminder_hours', 'timezone')");
+    $settingsStmt = $db->query("SELECT kunci, nilai FROM settings WHERE kunci IN ('telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'default_reminder_hours', 'timezone', 'app_url')");
     $settingsRaw = $settingsStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+    // Resolve public base URL for Telegram notification links
+    $appUrl = trim((string)($settingsRaw['app_url'] ?? ''));
+    if ($appUrl === '' || !preg_match('#^https?://#i', $appUrl)) {
+        if (!empty($_SERVER['HTTP_HOST'])) {
+            $isHttps = (
+                (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
+                (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) ||
+                (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower(trim(explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO'])[0])) === 'https')
+            );
+            $scheme = $isHttps ? 'https' : 'http';
+            $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+            $appUrl = "{$scheme}://{$_SERVER['HTTP_HOST']}{$scriptDir}/";
+        } else {
+            $appUrl = 'http://localhost/tugasIn/';
+        }
+    } else {
+        $appUrl = rtrim($appUrl, '/') . '/';
+    }
 
     $timezone = !empty($settingsRaw['timezone']) ? $settingsRaw['timezone'] : 'Asia/Jakarta';
     @date_default_timezone_set($timezone);
@@ -201,7 +220,7 @@ try {
                      . "⏳ <b>Deadline:</b> {$deadlineStr} WIB\n"
                      . "🔥 <b>Prioritas:</b> " . htmlspecialchars($task['prioritas'], ENT_QUOTES, 'UTF-8') . "\n"
                      . "ℹ️ <i>{$subtitle}</i>\n\n"
-                     . "Buka TugasIn: http://localhost/tugasIn/";
+                     . "Buka TugasIn: {$appUrl}";
 
                 $res = $sendTelegram($msg);
 
@@ -293,7 +312,7 @@ try {
                 }
 
                 $msg .= "\nℹ️ <i>{$subtitle}</i>\n\n"
-                     . "Buka TugasIn: http://localhost/tugasIn/";
+                     . "Buka TugasIn: {$appUrl}";
 
                 $sendTelegram($msg);
 

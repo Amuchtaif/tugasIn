@@ -280,6 +280,18 @@ class App {
       if (mainContainer) mainContainer.addEventListener('scroll', updateScroll, { passive: true });
       window.addEventListener('scroll', updateScroll, { passive: true });
     }
+
+    // Delegated backdrop click-to-close for all .modal-overlay dialogs
+    document.addEventListener('click', (e) => {
+      const target = e.target;
+      if (target && target.classList && target.classList.contains('modal-overlay') && target.classList.contains('active')) {
+        if (target.id === 'security-confirm-modal') {
+          this.resolveSecurityConfirm(null);
+        } else {
+          this.closeModal(target.id);
+        }
+      }
+    });
   }
 
   // --- FORM CONTROLS INITIALIZATION (TASK 1 - 6) ---
@@ -1302,7 +1314,7 @@ class App {
           <button class="btn btn-secondary" onclick="window.app.openProjectModal()"><i class="fa-solid fa-plus"></i> Proyek Baru</button>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px;">
     `;
 
     if (projects.length === 0) {
@@ -1327,7 +1339,7 @@ class App {
         <div class="card" style="display: flex; flex-direction: column; gap: 14px; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s;" onclick="window.app.navigateTo('project', { projectId: '${p.id}' })">
           <div style="display: flex; align-items: flex-start; justify-content: space-between;">
             <div>
-              <span class="mono-label" style="color: var(--color-tertiary);">${p.status || 'Aktif'}</span>
+              <span class="mono-label" style="color: var(--color-tertiary);">${this.escapeHtml(p.status || 'Aktif')}</span>
               <div class="h3" style="margin-top: 4px; display: flex; align-items: center; gap: 6px;">
                 <i class="fa-solid fa-rocket" style="color: #2563EB; font-size: 0.95rem;"></i>
                 <span>${this.escapeHtml(p.nama)}</span>
@@ -1748,7 +1760,7 @@ class App {
             <td style="padding: 12px 16px;">
               <div style="font-weight: 500;">${this.escapeHtml(task.judul)}</div>
               <div class="mono-label" style="color: var(--color-muted);">
-                ${course ? course.nama : 'Umum'} · Dihapus pada: ${new Date(task.dihapus_pada).toLocaleString('id-ID')}
+                ${course ? this.escapeHtml(course.nama) : 'Umum'} · Dihapus pada: ${new Date(task.dihapus_pada).toLocaleString('id-ID')}
               </div>
             </td>
             <td style="text-align: right; padding: 12px 16px;">
@@ -2351,7 +2363,7 @@ class App {
           feedbackEl.innerHTML = `<i class="fa-solid fa-check"></i> Pemeriksaan selesai: ${data.total_tasks_checked || 0} tugas diperiksa, ${data.task_alerts_sent || 0} notifikasi tugas terkirim, ${data.today_schedules_checked || 0} jadwal kuliah diperiksa.`;
         } else {
           feedbackEl.style.color = 'var(--color-secondary)';
-          feedbackEl.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${data.message || 'Cron selesai dijalankan.'}`;
+          feedbackEl.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${this.escapeHtml(data.message || 'Cron selesai dijalankan.')}`;
         }
       }
       this.checkCronStatus();
@@ -2445,9 +2457,12 @@ class App {
     }
   }
 
-  editStatusPrompt(statusId, currentName) {
+  editStatusPrompt(statusId) {
+    const status = this.store.getStatus(statusId);
+    if (!status) return;
+    const currentName = status.nama || '';
     const name = prompt('Ubah nama kolom status:', currentName);
-    if (name && name.trim() && name !== currentName) {
+    if (name && name.trim() && name.trim() !== currentName) {
       this.store.updateStatus(statusId, { nama: name.trim() });
     }
   }
@@ -2460,7 +2475,7 @@ class App {
       const allStatuses = this.store.getStatuses();
       const remaining = allStatuses.filter(s => s.id !== statusId);
       if (remaining.length === 0) {
-        alert('Tidak dapat menghapus status terakhir. Sistem membutuhkan minimal 1 status.');
+        this.showToast('Tidak dapat menghapus status terakhir. Sistem membutuhkan minimal 1 status.', 'warning');
         return;
       }
 
@@ -3425,7 +3440,7 @@ class App {
     if (this.currentView === 'schedule') {
       this.renderScheduleView();
     } else if (this.currentView === 'course' && this.activeCourseId === course_id) {
-      this.renderCourseView(course_id);
+      this.renderCurrentView();
     }
   }
 
@@ -3439,13 +3454,14 @@ class App {
       if (this.currentView === 'schedule') {
         this.renderScheduleView();
       }
+      return true;
     }
+    return false;
   }
 
   deleteScheduleFromModal() {
-    const id = document.getElementById('schedule-modal-id').value;
-    if (id) {
-      this.deleteScheduleConfirm(id);
+    const id = document.getElementById('schedule-modal-id')?.value;
+    if (id && this.deleteScheduleConfirm(id)) {
       this.closeModal('schedule-modal');
     }
   }
@@ -3601,13 +3617,51 @@ class App {
     }
   }
 
+  requestSecurityConfirm(message, label = 'PIN / Password Saat Ini *') {
+    const modal = document.getElementById('security-confirm-modal');
+    const msgEl = document.getElementById('security-confirm-message');
+    const lblEl = document.getElementById('security-confirm-label');
+    const input = document.getElementById('security-confirm-input');
+    if (!modal || !input) {
+      return Promise.resolve(null);
+    }
+    if (msgEl) msgEl.textContent = message;
+    if (lblEl) lblEl.textContent = label;
+    input.value = '';
+    return new Promise((resolve) => {
+      this._securityConfirmResolver = resolve;
+      this.openModal('security-confirm-modal');
+      setTimeout(() => input.focus(), 60);
+    });
+  }
+
+  submitSecurityConfirm(e) {
+    if (e) e.preventDefault();
+    const input = document.getElementById('security-confirm-input');
+    const val = input ? input.value : '';
+    if (!val) return;
+    this.resolveSecurityConfirm(val);
+  }
+
+  resolveSecurityConfirm(value) {
+    this.closeModal('security-confirm-modal');
+    const input = document.getElementById('security-confirm-input');
+    if (input) input.value = '';
+    if (this._securityConfirmResolver) {
+      const fn = this._securityConfirmResolver;
+      this._securityConfirmResolver = null;
+      fn(value);
+    }
+  }
+
   async toggleSecurityEnabled(enable) {
     const settings = this.store.getSettings();
     const label = settings.app_auth_mode === 'password' ? 'password' : 'PIN';
-    const currentSecret = prompt(
+    const currentSecret = await this.requestSecurityConfirm(
       enable
         ? `Masukkan ${label} Anda untuk mengaktifkan kembali verifikasi akses:`
-        : `Masukkan ${label} Anda untuk menonaktifkan verifikasi akses:`
+        : `Masukkan ${label} Anda untuk menonaktifkan verifikasi akses:`,
+      settings.app_auth_mode === 'password' ? 'Password Saat Ini *' : 'PIN Saat Ini *'
     );
     if (currentSecret === null) return;
 
@@ -3637,7 +3691,10 @@ class App {
   async revokeRememberedDevices() {
     const settings = this.store.getSettings();
     const label = settings.app_auth_mode === 'password' ? 'password' : 'PIN';
-    const currentSecret = prompt(`Masukkan ${label} Anda untuk memutuskan semua perangkat yang diingat:`);
+    const currentSecret = await this.requestSecurityConfirm(
+      `Masukkan ${label} Anda untuk memutuskan semua perangkat yang diingat:`,
+      settings.app_auth_mode === 'password' ? 'Password Saat Ini *' : 'PIN Saat Ini *'
+    );
     if (currentSecret === null) return;
 
     const res = await this.store.sendToBackend('auth_update', {
@@ -3757,7 +3814,7 @@ class App {
       if (feedback) {
         feedback.style.color = 'var(--color-tertiary)';
         const note = viaFallback ? ' <span style="font-size: 0.72rem; color: var(--color-muted);">(Terverifikasi via browser)</span>' : '';
-        feedback.innerHTML = `✓ Bot Valid: <b>${this.escapeHtml(bot.first_name)}</b> (<a href="https://t.me/${bot.username}" target="_blank" style="color:var(--color-tertiary); text-decoration:underline;">@${bot.username}</a>)${note}`;
+        feedback.innerHTML = `✓ Bot Valid: <b>${this.escapeHtml(bot.first_name)}</b> (<a href="https://t.me/${encodeURIComponent(bot.username)}" target="_blank" style="color:var(--color-tertiary); text-decoration:underline;">@${this.escapeHtml(bot.username)}</a>)${note}`;
       }
     } else {
       if (feedback) {
@@ -4265,10 +4322,10 @@ class App {
 
     let html = '';
     attachments.forEach((att, idx) => {
-      const thumbUrl = `api.php?action=view_attachment&id=${att.id}&thumb=1`;
+      const thumbUrl = `api.php?action=view_attachment&id=${encodeURIComponent(att.id)}&thumb=1`;
       html += `
-        <div class="attachment-card" data-att-id="${att.id}">
-          <div class="attachment-thumb-wrap" onclick="window.app.openImagePreview('${task.id}', ${idx})" title="Klik untuk memperbesar / preview">
+        <div class="attachment-card" data-att-id="${this.escapeHtml(att.id)}">
+          <div class="attachment-thumb-wrap" onclick="window.app.openImagePreview('${this.escapeHtml(task.id)}', ${idx})" title="Klik untuk memperbesar / preview">
             <img src="${thumbUrl}" alt="${this.escapeHtml(att.caption || att.file_name)}" loading="lazy">
             <div class="attachment-overlay-hint"><i class="fa-solid fa-magnifying-glass"></i> Lihat</div>
           </div>
@@ -4282,18 +4339,18 @@ class App {
             </div>
             <div class="attachment-caption-row">
               <div class="attachment-caption-text ${att.caption ? '' : 'placeholder'}"
-                   onclick="window.app.promptEditCaption('${task.id}', '${att.id}', '${this.escapeHtml(att.caption || '')}')"
+                   onclick="window.app.promptEditCaption('${this.escapeHtml(task.id)}', '${this.escapeHtml(att.id)}')"
                    title="Klik untuk ubah keterangan">
                 ${att.caption ? this.escapeHtml(att.caption) : '+ Tambah keterangan...'}
               </div>
             </div>
           </div>
           <div class="attachment-card-actions">
-            ${idx > 0 ? `<button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.moveAttachment('${task.id}', ${idx}, -1)" title="Geser ke kiri"><i class="fa-solid fa-chevron-left"></i></button>` : ''}
-            ${idx < attachments.length - 1 ? `<button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.moveAttachment('${task.id}', ${idx}, 1)" title="Geser ke kanan"><i class="fa-solid fa-chevron-right"></i></button>` : ''}
+            ${idx > 0 ? `<button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.moveAttachment('${this.escapeHtml(task.id)}', ${idx}, -1)" title="Geser ke kiri" aria-label="Geser ke kiri"><i class="fa-solid fa-chevron-left"></i></button>` : ''}
+            ${idx < attachments.length - 1 ? `<button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.moveAttachment('${this.escapeHtml(task.id)}', ${idx}, 1)" title="Geser ke kanan" aria-label="Geser ke kanan"><i class="fa-solid fa-chevron-right"></i></button>` : ''}
             <div style="flex: 1;"></div>
-            <button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.promptEditCaption('${task.id}', '${att.id}', '${this.escapeHtml(att.caption || '')}')" title="Ubah keterangan"><i class="fa-solid fa-pen-to-square"></i></button>
-            <button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.confirmDeleteAttachment('${task.id}', '${att.id}')" title="Hapus gambar" style="color: var(--color-danger);"><i class="fa-solid fa-trash-can"></i></button>
+            <button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.promptEditCaption('${this.escapeHtml(task.id)}', '${this.escapeHtml(att.id)}')" title="Ubah keterangan" aria-label="Ubah keterangan"><i class="fa-solid fa-pen-to-square"></i></button>
+            <button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.confirmDeleteAttachment('${this.escapeHtml(task.id)}', '${this.escapeHtml(att.id)}')" title="Hapus gambar" aria-label="Hapus gambar" style="color: var(--color-danger);"><i class="fa-solid fa-trash-can"></i></button>
           </div>
         </div>
       `;
@@ -4378,8 +4435,11 @@ class App {
     this.renderCurrentView();
   }
 
-  promptEditCaption(taskId, attId, currentCaption) {
-    const newCaption = prompt('Ubah keterangan gambar (opsional):', currentCaption || '');
+  promptEditCaption(taskId, attId) {
+    const task = this.store.getTask(taskId);
+    const att = task && Array.isArray(task.attachments) ? task.attachments.find(a => a.id === attId) : null;
+    const currentCaption = att ? (att.caption || '') : '';
+    const newCaption = prompt('Ubah keterangan gambar (opsional):', currentCaption);
     if (newCaption !== null) {
       this.store.updateAttachmentCaption(taskId, attId, newCaption.trim());
       const updatedTask = this.store.getTask(taskId);
@@ -4495,7 +4555,7 @@ class App {
     if (spinner) spinner.style.display = 'block';
     if (imgEl) {
       imgEl.style.opacity = '0.3';
-      imgEl.src = `api.php?action=view_attachment&id=${att.id}`;
+      imgEl.src = `api.php?action=view_attachment&id=${encodeURIComponent(att.id)}`;
       imgEl.onload = () => {
         if (spinner) spinner.style.display = 'none';
         imgEl.style.opacity = '1';
@@ -4644,7 +4704,7 @@ class App {
     const att = task.attachments[this.activePreviewIndex];
 
     const link = document.createElement('a');
-    link.href = `api.php?action=view_attachment&id=${att.id}&download=1`;
+    link.href = `api.php?action=view_attachment&id=${encodeURIComponent(att.id)}&download=1`;
     link.download = att.file_name;
     document.body.appendChild(link);
     link.click();

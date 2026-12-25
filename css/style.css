@@ -82,6 +82,7 @@
   --control-bg: var(--color-surface);
   --control-bg-hover: var(--color-surface-hover);
   --control-bg-active: var(--color-surface-active);
+  --control-bg-focus: var(--color-surface);
   --control-border: var(--color-border);
   --control-border-hover: var(--color-secondary);
   --control-border-focus: var(--color-border-focus);
@@ -164,6 +165,7 @@
   --control-bg: var(--color-surface-elevated);
   --control-bg-hover: var(--color-surface-hover);
   --control-bg-active: var(--color-surface-active);
+  --control-bg-focus: var(--color-surface-elevated);
   --control-border: var(--color-border);
   --control-border-hover: var(--color-secondary);
   --control-border-focus: var(--color-tertiary);
@@ -1517,14 +1519,17 @@ html.sidebar-init-collapsed #sidebar,
 }
 
 .course-item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 8px;
+  padding: 6px 10px;
   border-radius: var(--radius-sm);
   font-size: 0.83rem;
   color: var(--color-secondary);
   cursor: pointer;
+  user-select: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .course-item:hover {
@@ -2552,20 +2557,25 @@ html.sidebar-init-collapsed #sidebar,
 }
 
 .task-status-inline-select.status-badge-prog {
-  background-color: rgba(44, 94, 245, 0.08);
-  color: #2C5EF5;
-  border-color: rgba(44, 94, 245, 0.35);
+  background-color: var(--control-option-selected-bg);
+  color: var(--color-tertiary);
+  border-color: var(--color-tertiary);
 }
 
 .task-status-inline-select.status-badge-rev {
-  background-color: rgba(245, 158, 11, 0.1);
-  color: #D97706;
-  border-color: rgba(245, 158, 11, 0.35);
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-color: var(--color-warning-border);
 }
 
 .task-status-inline-select.status-badge-done {
-  background-color: rgba(16, 185, 129, 0.1);
-  color: #059669;
+  background-color: rgba(22, 163, 74, 0.1);
+  color: var(--color-success);
+  border-color: rgba(22, 163, 74, 0.35);
+}
+
+[data-theme="dark"] .task-status-inline-select.status-badge-done {
+  background-color: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.35);
 }
 
@@ -3016,6 +3026,59 @@ html.sidebar-init-collapsed #sidebar,
   justify-content: flex-end;
   gap: var(--space-sm);
   background-color: var(--color-surface-elevated);
+  flex-shrink: 0;
+}
+
+.modal-footer > .btn-danger {
+  margin-right: auto;
+}
+
+@media (max-width: 640px) {
+  .modal-overlay {
+    padding: 12px;
+  }
+
+  .modal-dialog {
+    max-height: 92dvh;
+  }
+
+  .modal-header {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .modal-header > div:first-child {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .modal-body {
+    padding: 16px;
+  }
+
+  .modal-footer {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    flex-wrap: wrap;
+    justify-content: stretch;
+    gap: 8px;
+  }
+
+  .modal-footer > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .modal-footer > .btn-danger {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-right: 0;
+    order: 3;
+  }
 }
 
 /* Form Styles */
@@ -3120,7 +3183,7 @@ html.sidebar-init-collapsed #sidebar,
 }
 
 .status-dot.warning {
-  background-color: #F59E0B;
+  background-color: var(--color-warning);
 }
 
 /* In-App Notification Toast */
@@ -3128,7 +3191,7 @@ html.sidebar-init-collapsed #sidebar,
   position: fixed;
   bottom: 24px;
   right: 24px;
-  z-index: 1000;
+  z-index: 1200;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3152,8 +3215,22 @@ html.sidebar-init-collapsed #sidebar,
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
+@media (max-width: 480px) {
+  #toast-container {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .toast {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+}
+
 .toast-success {
-  border-left: 4px solid #10b981;
+  border-left: 4px solid var(--color-success);
 }
 
 .toast-info {
@@ -3161,7 +3238,7 @@ html.sidebar-init-collapsed #sidebar,
 }
 
 .toast-warning {
-  border-left: 4px solid #f59e0b;
+  border-left: 4px solid var(--color-warning);
 }
 
 .toast-danger,
@@ -4136,7 +4213,7 @@ html.sidebar-init-collapsed #sidebar,
   background-color: rgba(5, 8, 12, 0.88);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  z-index: 10050;
+  z-index: 2000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4308,17 +4385,6 @@ html.sidebar-init-collapsed #sidebar,
 }
 
 /* Course Sidebar Item Hover Edit Button */
-.course-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  user-select: none;
-}
 
 .course-item .course-actions {
   display: flex;
@@ -4596,8 +4662,8 @@ button.icon-picker-item.active,
 .schedule-day-tab.active {
   background-color: var(--color-tertiary);
   border-color: var(--color-tertiary);
-  color: #FFFFFF;
-  box-shadow: 0 2px 6px rgba(44, 94, 245, 0.25);
+  color: var(--color-on-primary);
+  box-shadow: var(--shadow-btn-primary);
 }
 
 .schedule-day-tab .today-badge {
@@ -4609,15 +4675,20 @@ button.icon-picker-item.active,
   font-weight: 600;
 }
 
+[data-theme="dark"] .schedule-day-tab.active .today-badge {
+  background-color: rgba(14, 16, 19, 0.18);
+  color: var(--color-on-primary);
+}
+
 .schedule-day-tab:not(.active) .today-badge {
-  background-color: rgba(44, 94, 245, 0.12);
+  background-color: var(--control-option-selected-bg);
   color: var(--color-tertiary);
 }
 
 /* Weekly Columns Grid */
 .schedule-week-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -4633,7 +4704,7 @@ button.icon-picker-item.active,
 
 .schedule-day-col.is-today {
   border-color: var(--color-tertiary);
-  box-shadow: 0 0 0 1px var(--color-tertiary), 0 4px 12px rgba(44, 94, 245, 0.08);
+  box-shadow: 0 0 0 1px var(--color-tertiary);
 }
 
 .schedule-col-header {
@@ -4722,15 +4793,15 @@ button.icon-picker-item.active,
 }
 
 .schedule-live-indicator.ongoing {
-  background-color: #FEF2F2;
-  color: #DC2626;
-  border: 1px solid #FECACA;
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-border);
 }
 
 .schedule-live-indicator.soon {
-  background-color: #FFFBEB;
-  color: #D97706;
-  border: 1px solid #FDE68A;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning);
+  border: 1px solid var(--color-warning-border);
 }
 
 @keyframes pulse-live {

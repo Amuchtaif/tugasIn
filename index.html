@@ -14,8 +14,8 @@
     href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="css/style.css?v=3.2">
-  <link rel="stylesheet" href="css/auth.css?v=1.1">
+  <link rel="stylesheet" href="css/style.css?v=3.4">
+  <link rel="stylesheet" href="css/auth.css?v=1.2">
   <link rel="shortcut icon" href="assets/images/favicon.ico" type="image/x-icon">
   <script>
     (function () {
@@ -351,14 +351,14 @@
   <div id="toast-container"></div>
 
   <!-- MODAL: QUICK ADD TASK (< 10 detik!) -->
-  <div id="quick-add-modal" class="modal-overlay">
+  <div id="quick-add-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="qa-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
           <div class="h2" id="qa-modal-title">Tambah Task Cepat</div>
           <div id="qa-context-subtitle" class="mono-label" style="color: var(--color-tertiary); font-size: 0.78rem; margin-top: 2px;"></div>
         </div>
-        <button class="btn btn-ghost btn-icon-sm" onclick="window.app.closeModal('quick-add-modal')"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup" onclick="window.app.closeModal('quick-add-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form onsubmit="window.app.submitQuickAdd(event)">
         <div class="modal-body">
@@ -424,15 +424,15 @@
   </div>
 
   <!-- MODAL: DETAIL & EDIT TASK -->
-  <div id="task-detail-modal" class="modal-overlay">
+  <div id="task-detail-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
     <div class="modal-dialog modal-dialog-large">
       <div class="modal-header">
-        <div>
+        <div style="min-width: 0; flex: 1;">
           <div class="h2" id="task-modal-title"
-            style="max-width: 580px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Detail Task</div>
-          <div id="task-modal-owner-badge" style="margin-top: 4px;"></div>
+            style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Detail Task</div>
+          <div id="task-modal-owner-badge" style="margin-top: 6px;"></div>
         </div>
-        <button class="btn btn-ghost btn-icon-sm" onclick="window.app.closeModal('task-detail-modal')"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="btn btn-ghost btn-icon-sm" style="flex-shrink: 0;" aria-label="Tutup" title="Tutup" onclick="window.app.closeModal('task-detail-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form onsubmit="window.app.saveTaskDetail(event)">
         <div class="modal-body">
@@ -493,28 +493,25 @@
             <label class="form-label">Subtask & Checklist</label>
             <div class="subtask-builder">
               <div id="subtask-editor-list" class="subtask-list"></div>
-              <div style="display: flex; gap: 8px; margin-top: 6px;">
-                <input type="text" id="new-subtask-input" placeholder="Tambah subtask baru..." style="height: 32px;"
+              <div style="display: flex; gap: 8px; margin-top: 6px; align-items: center;">
+                <input type="text" id="new-subtask-input" placeholder="Tambah subtask baru..." style="height: 36px; flex: 1; min-width: 0;"
                   onkeydown="if(event.key==='Enter'){event.preventDefault(); window.app.addSubtask();}">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="window.app.addSubtask()"><i class="fa-solid fa-plus"></i> Tambah</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="flex-shrink: 0;" onclick="window.app.addSubtask()"><i class="fa-solid fa-plus"></i> Tambah</button>
               </div>
             </div>
           </div>
 
           <!-- Attachments Section (Gambar Pendukung) -->
           <div class="form-group" style="margin-top: 14px;">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
               <label class="form-label" style="margin-bottom: 0;">Gambar Pendukung (Opsional)</label>
-              <span id="attachment-counter" class="mono-label" style="font-size: 0.75rem; color: var(--color-muted);">0
-                / 10 gambar</span>
+              <span id="attachment-counter" class="mono-label" style="font-size: 0.75rem; color: var(--color-muted);">(0/10)</span>
             </div>
 
-            <!-- Drag and Drop Upload Area -->
-            <div id="attachment-dropzone" class="attachment-dropzone"
-              ondragover="window.app.handleAttachmentDragOver(event)"
-              ondragleave="window.app.handleAttachmentDragLeave(event)" ondrop="window.app.handleAttachmentDrop(event)">
+            <!-- Drag and Drop Upload Area (events bound via setupAttachmentDropzone) -->
+            <div id="attachment-dropzone" class="attachment-dropzone">
               <input type="file" id="attachment-file-input" accept="image/jpeg,image/png,image/webp,image/gif" multiple
-                style="display: none;" onchange="window.app.handleAttachmentFileSelect(event)">
+                style="display: none;">
               <div style="font-size: 1.8rem; margin-bottom: 6px; color: var(--color-tertiary);"><i class="fa-solid fa-cloud-arrow-up"></i></div>
               <div style="font-size: 0.85rem; font-weight: 500; color: var(--color-primary); margin-bottom: 4px;">
                 Tarik & jatuhkan gambar ke sini, atau
@@ -545,7 +542,6 @@
           <button type="button" class="btn btn-danger" onclick="window.app.deleteTaskFromModal()">
             Pindahkan ke Sampah
           </button>
-          <div style="flex: 1;"></div>
           <button type="button" class="btn btn-secondary"
             onclick="window.app.closeModal('task-detail-modal')">Tutup</button>
           <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
@@ -555,11 +551,11 @@
   </div>
 
   <!-- MODAL: SEMESTER -->
-  <div id="semester-modal" class="modal-overlay">
+  <div id="semester-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="semester-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
-        <div class="h2">Kelola Semester</div>
-        <button class="btn btn-ghost btn-icon-sm" onclick="window.app.closeModal('semester-modal')"><i class="fa-solid fa-xmark"></i></button>
+        <div class="h2" id="semester-modal-title">Kelola Semester</div>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup" onclick="window.app.closeModal('semester-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form onsubmit="window.app.saveSemester(event)">
         <input type="hidden" id="sem-modal-id">
@@ -594,11 +590,11 @@
   </div>
 
   <!-- MODAL: COURSE (EDIT / ADD DENGAN PEMILIHAN ICON) -->
-  <div id="course-modal" class="modal-overlay">
+  <div id="course-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="course-modal-title">
     <div class="modal-dialog modal-dialog-medium">
       <div class="modal-header">
         <div class="h2" id="course-modal-title">Kelola Mata Kuliah</div>
-        <button class="btn btn-ghost btn-icon-sm" onclick="window.app.closeModal('course-modal')"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup" onclick="window.app.closeModal('course-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form onsubmit="window.app.saveCourse(event)">
         <input type="hidden" id="course-modal-id">
@@ -682,11 +678,11 @@
   </div>
 
   <!-- MODAL: SCHEDULE (KELOLA JADWAL KULIAH & REMINDER TELEGRAM) -->
-  <div id="schedule-modal" class="modal-overlay">
+  <div id="schedule-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
     <div class="modal-dialog modal-dialog-medium">
       <div class="modal-header">
         <div class="h2" id="schedule-modal-title">Tambah Jadwal Kuliah</div>
-        <button class="btn btn-ghost btn-icon-sm" onclick="window.app.closeModal('schedule-modal')"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup" onclick="window.app.closeModal('schedule-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form onsubmit="window.app.saveSchedule(event)">
         <input type="hidden" id="schedule-modal-id">
@@ -768,11 +764,11 @@
   </div>
 
   <!-- MODAL: PROJECT -->
-  <div id="project-modal" class="modal-overlay">
+  <div id="project-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
-        <div class="h2">Kelola Proyek & Tugas Besar</div>
-        <button class="btn btn-ghost btn-icon-sm" onclick="window.app.closeModal('project-modal')"><i class="fa-solid fa-xmark"></i></button>
+        <div class="h2" id="project-modal-title">Kelola Proyek & Tugas Besar</div>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup" onclick="window.app.closeModal('project-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <form onsubmit="window.app.saveProject(event)">
         <input type="hidden" id="proj-modal-id">
@@ -867,14 +863,14 @@
   </div>
 
   <!-- MODAL: KONFIRMASI KOSONGKAN DATA (RESET TO NULL) -->
-  <div id="clear-data-modal" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="clear-data-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="clear-data-modal-title">
     <div class="modal-dialog" style="max-width: 480px;">
       <div class="modal-header">
-        <div class="h2" style="color: var(--color-danger); display: flex; align-items: center; gap: 8px;">
+        <div class="h2" id="clear-data-modal-title" style="color: var(--color-danger); display: flex; align-items: center; gap: 8px;">
           <i class="fa-solid fa-triangle-exclamation"></i>
           <span>Kosongkan Seluruh Data</span>
         </div>
-        <button type="button" class="btn btn-ghost btn-icon-sm"
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup"
           onclick="window.app.closeModal('clear-data-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
@@ -891,11 +887,11 @@
           <li>Status kolom Kanban diatur ulang ke 4 status dasar</li>
         </ul>
         <div
-          style="padding: 10px 14px; background: rgba(239, 68, 68, 0.08); border-left: 3px solid var(--color-danger); border-radius: 4px; font-size: 0.82rem; color: var(--color-danger); display: flex; align-items: center; gap: 8px;">
+          style="padding: 10px 14px; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger); border-radius: 4px; font-size: 0.82rem; color: var(--color-danger); display: flex; align-items: center; gap: 8px;">
           <i class="fa-solid fa-triangle-exclamation"></i> <span><b>Perhatian:</b> Seluruh data akan dikosongkan permanen dari database server.</span>
         </div>
       </div>
-      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+      <div class="modal-footer">
         <button type="button" class="btn btn-secondary" onclick="window.app.closeModal('clear-data-modal')">
           Batal
         </button>
@@ -908,14 +904,14 @@
   </div>
 
   <!-- MODAL: KONFIRMASI RESET DEMO SEED -->
-  <div id="reset-demo-modal" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="reset-demo-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="reset-demo-modal-title">
     <div class="modal-dialog" style="max-width: 480px;">
       <div class="modal-header">
-        <div class="h2" style="display: flex; align-items: center; gap: 8px;">
+        <div class="h2" id="reset-demo-modal-title" style="display: flex; align-items: center; gap: 8px;">
           <i class="fa-solid fa-rotate-left"></i>
           <span>Isi Data Demo Bawaan</span>
         </div>
-        <button type="button" class="btn btn-ghost btn-icon-sm"
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup"
           onclick="window.app.closeModal('reset-demo-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
@@ -927,7 +923,7 @@
           (5 matakuliah, 5 tugas contoh, 2 semester).
         </div>
       </div>
-      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+      <div class="modal-footer">
         <button type="button" class="btn btn-secondary" onclick="window.app.closeModal('reset-demo-modal')">
           Batal
         </button>
@@ -940,14 +936,14 @@
   </div>
 
   <!-- MODAL: KONFIRMASI RESTORE DATABASE (.SQL) -->
-  <div id="restore-sql-modal" class="modal-overlay" role="dialog" aria-modal="true" onclick="if (event.target === this) window.app.closeModal('restore-sql-modal')">
+  <div id="restore-sql-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="restore-sql-modal-title">
     <div class="modal-dialog" style="max-width: 500px;">
       <div class="modal-header">
-        <div class="h2" style="display: flex; align-items: center; gap: 8px; color: var(--color-primary);">
+        <div class="h2" id="restore-sql-modal-title" style="display: flex; align-items: center; gap: 8px; color: var(--color-primary);">
           <i class="fa-solid fa-file-import" style="color: var(--color-tertiary);"></i>
           <span>Konfirmasi Pulihkan Database</span>
         </div>
-        <button type="button" class="btn btn-ghost btn-icon-sm"
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup"
           onclick="window.app.closeModal('restore-sql-modal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
@@ -955,7 +951,7 @@
           Anda akan memulihkan struktur skema dan seluruh rekaman database TugasIn dari berkas SQL yang Anda pilih:
         </div>
         <div id="restore-sql-file-info" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: 16px;">
-          <div style="width: 40px; height: 40px; border-radius: 8px; background: rgba(59, 130, 246, 0.12); display: flex; align-items: center; justify-content: center; color: var(--color-tertiary); font-size: 1.25rem;">
+          <div style="width: 40px; height: 40px; border-radius: 8px; background: var(--color-surface-hover); display: flex; align-items: center; justify-content: center; color: var(--color-tertiary); font-size: 1.25rem; flex-shrink: 0;">
             <i class="fa-solid fa-database"></i>
           </div>
           <div style="flex: 1; min-width: 0;">
@@ -963,12 +959,12 @@
             <div id="restore-file-size" style="font-size: 0.78rem; color: var(--color-muted); margin-top: 2px;">0 KB</div>
           </div>
         </div>
-        <div style="padding: 10px 14px; background: rgba(234, 179, 8, 0.1); border-left: 3px solid #EAB308; border-radius: 4px; font-size: 0.82rem; color: #CA8A04; display: flex; align-items: flex-start; gap: 8px;">
+        <div style="padding: 10px 14px; background: var(--color-warning-bg); border-left: 3px solid var(--color-warning); border-radius: 4px; font-size: 0.82rem; color: var(--color-warning); display: flex; align-items: flex-start; gap: 8px;">
           <i class="fa-solid fa-triangle-exclamation" style="margin-top: 2px;"></i>
           <span><b>Peringatan:</b> Proses restore akan menimpa seluruh data yang ada saat ini dengan data dari berkas SQL tersebut. Pastikan Anda telah membuat cadangan data terkini terlebih dahulu jika diperlukan.</span>
         </div>
       </div>
-      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+      <div class="modal-footer">
         <button type="button" class="btn btn-secondary" onclick="window.app.closeModal('restore-sql-modal')">
           Batal
         </button>
@@ -980,16 +976,49 @@
     </div>
   </div>
 
+  <!-- MODAL: VERIFIKASI PIN / PASSWORD (MASKED IN-APP PROMPT) -->
+  <div id="security-confirm-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="security-confirm-title">
+    <div class="modal-dialog" style="max-width: 420px;">
+      <div class="modal-header">
+        <div class="h2" id="security-confirm-title" style="display: flex; align-items: center; gap: 8px;">
+          <i class="fa-solid fa-shield-halved" style="color: var(--color-tertiary);"></i>
+          <span>Konfirmasi Keamanan</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup"
+          onclick="window.app.resolveSecurityConfirm(null)"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form onsubmit="window.app.submitSecurityConfirm(event)">
+        <div class="modal-body">
+          <p id="security-confirm-message" style="font-size: 0.9rem; line-height: 1.5; color: var(--color-secondary); margin: 0;">
+            Masukkan PIN atau Password Anda untuk melanjutkan:
+          </p>
+          <div class="form-group">
+            <label class="form-label" id="security-confirm-label" for="security-confirm-input">PIN / Password Saat Ini *</label>
+            <input type="password" id="security-confirm-input" autocomplete="current-password" required placeholder="Masukkan kode verifikasi...">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="window.app.resolveSecurityConfirm(null)">
+            Batal
+          </button>
+          <button type="submit" class="btn btn-primary">
+            Konfirmasi
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Core Scripts -->
   <script src="js/button.js?v=2.6"></script>
-  <script src="js/form-controls.js?v=2.7"></script>
+  <script src="js/form-controls.js?v=2.8"></script>
   <script src="js/auth.js?v=1.2"></script>
   <script src="js/store.js?v=2.9"></script>
-  <script src="js/telegram.js?v=2.7"></script>
-  <script src="js/list-view.js?v=2.7"></script>
-  <script src="js/kanban-view.js?v=2.7"></script>
-  <script src="js/calendar-view.js?v=2.7"></script>
-  <script src="js/app.js?v=3.2"></script>
+  <script src="js/telegram.js?v=2.8"></script>
+  <script src="js/list-view.js?v=2.8"></script>
+  <script src="js/kanban-view.js?v=2.8"></script>
+  <script src="js/calendar-view.js?v=2.8"></script>
+  <script src="js/app.js?v=3.3"></script>
 
 </body>
 

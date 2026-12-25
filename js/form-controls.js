@@ -365,13 +365,13 @@
 
       let html = '';
       if (this.selectedItem.dotColor) {
-        html += `<span class="option-dot" style="background-color: ${this.selectedItem.dotColor};"></span> `;
+        html += `<span class="option-dot" style="background-color: ${escapeHtml(this.selectedItem.dotColor)};"></span> `;
       }
       if (this.selectedItem.icon) {
         if (this.selectedItem.icon.includes('fa-')) {
-          html += `<i class="${this.selectedItem.icon}" style="font-size: 0.9em; opacity: 0.85; margin-right: 6px;"></i> `;
+          html += `<i class="${escapeHtml(this.selectedItem.icon)}" style="font-size: 0.9em; opacity: 0.85; margin-right: 6px;"></i> `;
         } else {
-          html += `<span style="font-size: 0.85em; opacity: 0.8; margin-right: 6px;">${this.selectedItem.icon}</span> `;
+          html += `<span style="font-size: 0.85em; opacity: 0.8; margin-right: 6px;">${escapeHtml(this.selectedItem.icon)}</span> `;
         }
       }
 
@@ -444,13 +444,13 @@
         li.setAttribute('aria-selected', isSelected ? 'true' : 'false');
         let leftHtml = '';
         if (item.dotColor) {
-          leftHtml += `<span class="option-dot" style="background-color: ${item.dotColor};"></span>`;
+          leftHtml += `<span class="option-dot" style="background-color: ${escapeHtml(item.dotColor)};"></span>`;
         }
         if (item.icon) {
           if (item.icon.includes('fa-')) {
-            leftHtml += `<i class="${item.icon}" style="font-size: 0.9em; opacity: 0.85; margin-right: 6px;"></i>`;
+            leftHtml += `<i class="${escapeHtml(item.icon)}" style="font-size: 0.9em; opacity: 0.85; margin-right: 6px;"></i>`;
           } else {
-            leftHtml += `<span style="font-size: 0.85em; opacity: 0.85; margin-right: 6px;">${item.icon}</span>`;
+            leftHtml += `<span style="font-size: 0.85em; opacity: 0.85; margin-right: 6px;">${escapeHtml(item.icon)}</span>`;
           }
         }
 

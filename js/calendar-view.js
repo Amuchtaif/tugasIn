@@ -175,19 +175,19 @@ class CalendarView {
       const isOverdue = this.store.isTaskOverdue(task);
       const status = this.store.getStatus(task.status_id);
       const isCompleted = status ? status.apakah_selesai : false;
-      const borderCol = course ? (course.warna || '#2C5EF5') : (project ? '#2563EB' : 'var(--color-border)');
+      const borderCol = course ? (course.warna || 'var(--color-tertiary)') : (project ? 'var(--color-tertiary)' : 'var(--color-border)');
       const ownerLabel = course ? course.nama : (project ? 'Proyek: ' + project.nama : '');
       const iconHtml = course 
-        ? `<i class="fa-solid fa-${course.ikon || 'book'}" style="font-size: 0.65rem; margin-right: 3px; color: ${borderCol};"></i>`
-        : (project ? `<i class="fa-solid fa-rocket" style="font-size: 0.65rem; margin-right: 3px; color: #2563EB;"></i>` : '');
+        ? `<i class="fa-solid fa-${this.escapeHtml(course.ikon || 'book')}" style="font-size: 0.65rem; margin-right: 3px; color: ${this.escapeHtml(borderCol)};"></i>`
+        : (project ? `<i class="fa-solid fa-rocket" style="font-size: 0.65rem; margin-right: 3px; color: var(--color-tertiary);"></i>` : '');
 
       chipsHtml += `
         <div class="calendar-task-chip ${isOverdue ? 'overdue' : ''} ${isCompleted ? 'completed' : ''}"
              draggable="true"
-             style="border-left: 3px solid ${borderCol}"
-             ondragstart="window.calendarView.handleDragStart(event, '${task.id}')"
-             onclick="event.stopPropagation(); window.app.openTaskDetail('${task.id}')"
-             title="${this.escapeHtml(task.judul)} (${ownerLabel})">
+             style="border-left: 3px solid ${this.escapeHtml(borderCol)}"
+             ondragstart="window.calendarView.handleDragStart(event, '${this.escapeHtml(task.id)}')"
+             onclick="event.stopPropagation(); window.app.openTaskDetail('${this.escapeHtml(task.id)}')"
+             title="${this.escapeHtml(task.judul)} (${this.escapeHtml(ownerLabel)})">
           <span>${iconHtml}${this.escapeHtml(task.judul)}</span>
         </div>
       `;

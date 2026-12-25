@@ -54,7 +54,7 @@ class KanbanView {
               <span class="kanban-col-count">${colTasks.length}</span>
             </div>
             <div style="display: flex; gap: 4px; align-items: center;">
-              <button class="btn btn-ghost btn-icon-sm" onclick="window.app.editStatusPrompt('${status.id}', '${this.escapeHtml(status.nama)}')" title="Ubah Nama Kolom">
+              <button type="button" class="btn btn-ghost btn-icon-sm" onclick="window.app.editStatusPrompt('${this.escapeHtml(status.id)}')" title="Ubah Nama Kolom" aria-label="Ubah Nama Kolom">
                 <i class="fa-solid fa-pen"></i>
               </button>
               ${statuses.length > 1 ? `
@@ -130,7 +130,8 @@ class KanbanView {
     }
 
     const prio = (task.prioritas || 'sedang').toLowerCase();
-    const prioClass = `priority-${prio}`;
+    const validPrios = ['mendesak', 'tinggi', 'sedang', 'rendah'];
+    const prioClass = `priority-${validPrios.includes(prio) ? prio : 'sedang'}`;
 
     // Attachments counter
     let attachmentsHtml = '';
@@ -141,24 +142,24 @@ class KanbanView {
     return `
       <div class="kanban-card" 
            draggable="true" 
-           data-task-id="${task.id}"
-           data-status-id="${task.status_id}"
-           ondragstart="window.kanbanView.handleDragStart(event, '${task.id}')"
+           data-task-id="${this.escapeHtml(task.id)}"
+           data-status-id="${this.escapeHtml(task.status_id)}"
+           ondragstart="window.kanbanView.handleDragStart(event, '${this.escapeHtml(task.id)}')"
            ondragend="window.kanbanView.handleDragEnd(event)"
-           ontouchstart="window.kanbanView.handleTouchStart(event, '${task.id}')"
+           ontouchstart="window.kanbanView.handleTouchStart(event, '${this.escapeHtml(task.id)}')"
            ontouchmove="window.kanbanView.handleTouchMove(event)"
            ontouchend="window.kanbanView.handleTouchEnd(event)"
            ontouchcancel="window.kanbanView.handleTouchCancel(event)"
-           onclick="window.kanbanView.handleCardClick(event, '${task.id}')">
+           onclick="window.kanbanView.handleCardClick(event, '${this.escapeHtml(task.id)}')">
         
         <div class="kanban-card-header">
           ${course ? `
-            <span class="course-badge" style="border-left: 2px solid ${course.warna || 'var(--color-border)'}">
-              <i class="fa-solid fa-${course.ikon || 'book'}" style="font-size: 0.72rem; margin-right: 3px;"></i>
+            <span class="course-badge" style="border-left: 2px solid ${this.escapeHtml(course.warna || 'var(--color-border)')}">
+              <i class="fa-solid fa-${this.escapeHtml(course.ikon || 'book')}" style="font-size: 0.72rem; margin-right: 3px;"></i>
               ${this.escapeHtml(course.kode)}
             </span>
           ` : (project ? `
-            <span class="project-badge" style="border-left: 2px solid #2563EB; background: rgba(37, 99, 235, 0.08); padding: 2px 6px; border-radius: 4px; font-size: 0.72rem; font-weight: 500; color: #2563EB; display: inline-flex; align-items: center; gap: 4px;">
+            <span class="project-badge" style="border-left: 2px solid var(--color-tertiary); background: var(--control-option-selected-bg); padding: 2px 6px; border-radius: 4px; font-size: 0.72rem; font-weight: 500; color: var(--color-tertiary); display: inline-flex; align-items: center; gap: 4px;">
               <i class="fa-solid fa-rocket" style="font-size: 0.68rem;"></i>
               ${this.escapeHtml(project.nama.length > 16 ? project.nama.substring(0, 14) + '...' : project.nama)}
             </span>
@@ -166,7 +167,7 @@ class KanbanView {
 
           <span class="priority-badge ${prioClass}">
             <span class="priority-dot"></span>
-            ${task.prioritas || 'Sedang'}
+            ${this.escapeHtml(task.prioritas || 'Sedang')}
           </span>
         </div>
 

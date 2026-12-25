@@ -174,9 +174,10 @@ class ListView {
       `;
     }
 
-    // Priority class
+    // Priority class (whitelisted)
     const prio = (task.prioritas || 'sedang').toLowerCase();
-    const prioClass = `priority-${prio}`;
+    const validPrios = ['mendesak', 'tinggi', 'sedang', 'rendah'];
+    const prioClass = `priority-${validPrios.includes(prio) ? prio : 'sedang'}`;
 
     // Tags
     let tagsHtml = '';
@@ -248,7 +249,7 @@ class ListView {
               ${this.escapeHtml(course.kode)} · ${this.escapeHtml(course.nama.length > 18 ? course.nama.substring(0, 16) + '...' : course.nama)}
             </span>
           ` : (project ? `
-            <span class="project-badge" style="border-left: 2px solid #2563EB; background: rgba(37, 99, 235, 0.08); padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 500; color: #2563EB; display: inline-flex; align-items: center; gap: 4px;">
+            <span class="project-badge" style="border-left: 2px solid var(--color-tertiary); background: var(--control-option-selected-bg); padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 500; color: var(--color-tertiary); display: inline-flex; align-items: center; gap: 4px;">
               <i class="fa-solid fa-rocket" style="font-size: 0.7rem;"></i>
               ${this.escapeHtml(project.nama.length > 18 ? project.nama.substring(0, 16) + '...' : project.nama)}
             </span>
@@ -260,7 +261,7 @@ class ListView {
         <td class="task-priority-col">
           <span class="priority-badge ${prioClass}">
             <span class="priority-dot"></span>
-            ${task.prioritas || 'Sedang'}
+            ${this.escapeHtml(task.prioritas || 'Sedang')}
           </span>
         </td>
         <td class="task-deadline-col">

@@ -231,8 +231,8 @@ class TelegramService {
     toast.innerHTML = `
       <div style="flex: 1;">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-          <span class="mono-label" style="color: var(--color-tertiary); font-weight: 600;">${typeTitle.toUpperCase()}</span>
-          <span class="mono-label" style="background: rgba(44, 94, 245, 0.1); color: var(--color-tertiary); padding: 2px 6px; border-radius: 4px;">${startTime} WIB</span>
+          <span class="mono-label" style="color: var(--color-tertiary); font-weight: 600;">${this.escapeHtml(typeTitle.toUpperCase())}</span>
+          <span class="mono-label" style="background: var(--control-option-selected-bg); color: var(--color-tertiary); padding: 2px 6px; border-radius: 4px;">${this.escapeHtml(startTime)} WIB</span>
         </div>
         <div style="font-weight: 600; font-size: 0.92rem; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
           <i class="fa-solid fa-calendar-check" style="color: var(--color-tertiary);"></i>
@@ -240,10 +240,10 @@ class TelegramService {
         </div>
         <div style="font-size: 0.82rem; color: var(--color-secondary); margin-bottom: 8px;">${this.escapeHtml(subtitle)}</div>
         <div style="display: flex; gap: 6px;">
-          <button class="btn btn-sm btn-primary" onclick="window.app.navigateTo('schedule'); this.closest('.toast').remove();">
+          <button type="button" class="btn btn-sm btn-primary" onclick="window.app.navigateTo('schedule'); this.closest('.toast').remove();">
             <i class="fa-solid fa-calendar-days"></i> Buka Jadwal
           </button>
-          <button class="btn btn-sm btn-ghost" onclick="this.closest('.toast').remove()">
+          <button type="button" class="btn btn-sm btn-ghost" onclick="this.closest('.toast').remove()">
             Tutup
           </button>
         </div>
@@ -280,11 +280,11 @@ class TelegramService {
 
       const tgMsg =
         `<b>⚠️ PENGINGAT DEADLINE TUGASIN</b>\n\n` +
-        `📌 <b>Tugas:</b> ${task.judul}\n` +
-        `📚 <b>Mata Kuliah:</b> ${courseName}\n` +
-        `⏳ <b>Deadline:</b> ${deadlineFormatted}\n` +
-        `🔥 <b>Prioritas:</b> ${task.prioritas}\n` +
-        `ℹ️ <i>${subtitle}</i>\n\n` +
+        `📌 <b>Tugas:</b> ${this.escapeHtml(task.judul)}\n` +
+        `📚 <b>Mata Kuliah:</b> ${this.escapeHtml(courseName)}\n` +
+        `⏳ <b>Deadline:</b> ${this.escapeHtml(deadlineFormatted)}\n` +
+        `🔥 <b>Prioritas:</b> ${this.escapeHtml(task.prioritas)}\n` +
+        `ℹ️ <i>${this.escapeHtml(subtitle)}</i>\n\n` +
         `Buka aplikasi TugasIn untuk mengelola tugas Anda.`;
 
       this.sendTelegramMessage(tgMsg).catch(console.error);
@@ -303,10 +303,10 @@ class TelegramService {
       <div style="flex: 1;">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
           <span class="mono-label" style="color: var(--color-tertiary); font-weight: 600;">DEADLINE ALERT</span>
-          <span class="mono-label">${courseName}</span>
+          <span class="mono-label">${this.escapeHtml(courseName)}</span>
         </div>
         <div style="font-weight: 600; font-size: 0.9rem; margin-bottom: 4px;">${this.escapeHtml(task.judul)}</div>
-        <div style="font-size: 0.8rem; color: var(--color-secondary); margin-bottom: 8px;">${subtitle}</div>
+        <div style="font-size: 0.8rem; color: var(--color-secondary); margin-bottom: 8px;">${this.escapeHtml(subtitle)}</div>
         <div style="display: flex; gap: 6px;">
           <button class="btn btn-sm btn-primary" onclick="window.telegramService.handleCompleteFromToast('${task.id}')">
             Selesai

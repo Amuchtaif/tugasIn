@@ -798,6 +798,7 @@
           </div>
         </div>
         <div class="modal-footer">
+          <button type="button" id="proj-modal-delete-btn" class="btn btn-danger" style="display: none;" onclick="window.app.deleteProjectFromModal()">Hapus Proyek</button>
           <button type="button" class="btn btn-secondary"
             onclick="window.app.closeModal('project-modal')">Batal</button>
           <button type="submit" class="btn btn-primary">Simpan Proyek</button>
@@ -1009,16 +1010,57 @@
     </div>
   </div>
 
+  <!-- MODAL: KONFIRMASI AKSI MODERN (REUSABLE) -->
+  <div id="confirm-action-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-action-title">
+    <div class="modal-dialog" style="max-width: 440px;">
+      <div class="modal-header">
+        <div class="h2" id="confirm-action-title" style="display: flex; align-items: center; gap: 8px; color: var(--color-danger);">
+          <i id="confirm-action-icon" class="fa-solid fa-trash-can"></i>
+          <span id="confirm-action-title-text">Konfirmasi Hapus</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon-sm" aria-label="Tutup" title="Tutup"
+          onclick="window.app.resolveConfirm(false)"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body" style="gap: 14px;">
+        <p id="confirm-action-message" style="font-size: 0.92rem; line-height: 1.55; color: var(--color-secondary); margin: 0;">
+          Apakah Anda yakin ingin melanjutkan tindakan ini?
+        </p>
+        <div id="confirm-action-target" style="display: none; align-items: center; gap: 12px; padding: 12px 14px; background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: var(--radius-md);">
+          <div id="confirm-action-target-icon" style="width: 38px; height: 38px; border-radius: 8px; background: var(--color-danger-bg); color: var(--color-danger); display: flex; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0;">
+            <i class="fa-solid fa-rocket"></i>
+          </div>
+          <div style="flex: 1; min-width: 0;">
+            <div id="confirm-action-target-name" style="font-weight: 600; font-size: 0.9rem; color: var(--color-primary); word-break: break-word;">-</div>
+            <div id="confirm-action-target-meta" class="mono-label" style="font-size: 0.76rem; color: var(--color-muted); margin-top: 2px;">-</div>
+          </div>
+        </div>
+        <div id="confirm-action-warning" style="display: none; align-items: flex-start; gap: 8px; padding: 10px 14px; background: var(--color-danger-bg); border-left: 3px solid var(--color-danger); border-radius: 4px; font-size: 0.82rem; line-height: 1.5; color: var(--color-danger);">
+          <i class="fa-solid fa-triangle-exclamation" style="margin-top: 2px; flex-shrink: 0;"></i>
+          <span id="confirm-action-warning-text"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="confirm-action-cancel-btn" class="btn btn-secondary" onclick="window.app.resolveConfirm(false)">
+          Batal
+        </button>
+        <button type="button" id="confirm-action-ok-btn" class="btn btn-danger-solid" onclick="window.app.resolveConfirm(true)">
+          <i id="confirm-action-ok-icon" class="fa-solid fa-trash-can"></i>
+          <span id="confirm-action-ok-text">Hapus</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Core Scripts -->
   <script src="js/button.js?v=2.6"></script>
   <script src="js/form-controls.js?v=2.8"></script>
   <script src="js/auth.js?v=1.2"></script>
-  <script src="js/store.js?v=2.9"></script>
+  <script src="js/store.js?v=3.0"></script>
   <script src="js/telegram.js?v=2.8"></script>
   <script src="js/list-view.js?v=2.8"></script>
   <script src="js/kanban-view.js?v=2.8"></script>
   <script src="js/calendar-view.js?v=2.8"></script>
-  <script src="js/app.js?v=3.3"></script>
+  <script src="js/app.js?v=3.4"></script>
 
 </body>
 

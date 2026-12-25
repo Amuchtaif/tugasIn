@@ -480,7 +480,8 @@ class Store {
   }
 
   deleteProject(id) {
-    this.data.projects = this.data.projects.filter(p => p.id !== id);
+    this.data.projects = (this.data.projects || []).filter(p => p.id !== id);
+    this.data.tasks = (this.data.tasks || []).filter(t => t.project_id !== id);
     this.save();
     this.sendToBackend('delete_project', { id });
   }

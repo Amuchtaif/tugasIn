@@ -287,6 +287,8 @@ class App {
       if (target && target.classList && target.classList.contains('modal-overlay') && target.classList.contains('active')) {
         if (target.id === 'security-confirm-modal') {
           this.resolveSecurityConfirm(null);
+        } else if (target.id === 'confirm-action-modal') {
+          this.resolveConfirm(false);
         } else {
           this.closeModal(target.id);
         }
@@ -2442,11 +2444,152 @@ class App {
     }
   }
 
-  deleteProjectConfirm(id) {
-    if (confirm('Hapus proyek ini? Task yang terkait tidak akan terhapus.')) {
-      this.store.deleteProject(id);
-      this.renderProjectsView();
+  // --- MODERN CONFIRMATION MODAL (REUSABLE) ---
+  requestConfirm({
+    title = 'Konfirmasi Hapus',
+    message = 'Apakah Anda yakin ingin melanjutkan tindakan ini?',
+    targetName = '',
+    targetMeta = '',
+    targetIcon = 'fa-rocket',
+    warning = '',
+    confirmText = 'Hapus',
+    confirmIcon = 'fa-trash-can',
+    cancelText = 'Batal',
+    icon = 'fa-trash-can',
+    variant = 'danger'
+  } = {}) {
+    const modal = document.getElementById('confirm-action-modal');
+    if (!modal) {
+      return Promise.resolve(confirm(message));
     }
+
+    const titleEl = document.getElementById('confirm-action-title');
+    const titleIconEl = document.getElementById('confirm-action-icon');
+    const titleTextEl = document.getElementById('confirm-action-title-text');
+    const msgEl = document.getElementById('confirm-action-message');
+    const targetWrap = document.getElementById('confirm-action-target');
+    const targetIconEl = document.getElementById('confirm-action-target-icon');
+    const targetNameEl = document.getElementById('confirm-action-target-name');
+    const targetMetaEl = document.getElementById('confirm-action-target-meta');
+    const warnWrap = document.getElementById('confirm-action-warning');
+    const warnTextEl = document.getElementById('confirm-action-warning-text');
+    const cancelBtn = document.getElementById('confirm-action-cancel-btn');
+    const okBtn = document.getElementById('confirm-action-ok-btn');
+    const okIconEl = document.getElementById('confirm-action-ok-icon');
+    const okTextEl = document.getElementById('confirm-action-ok-text');
+
+    const isDanger = variant === 'danger';
+    if (titleEl) titleEl.style.color = isDanger ? 'var(--color-danger)' : 'var(--color-primary)';
+    if (titleIconEl) titleIconEl.className = `fa-solid ${icon}`;
+    if (titleTextEl) titleTextEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+
+    if (targetWrap) {
+      if (targetName) {
+        targetWrap.style.display = 'flex';
+        if (targetIconEl) {
+          targetIconEl.innerHTML = `<i class="fa-solid ${targetIcon}"></i>`;
+          targetIconEl.style.background = isDanger ? 'var(--color-danger-bg)' : 'var(--color-accent-bg, var(--color-surface))';
+          targetIconEl.style.color = isDanger ? 'var(--color-danger)' : 'var(--color-accent)';
+        }
+        if (targetNameEl) targetNameEl.textContent = targetName;
+        if (targetMetaEl) {
+          targetMetaEl.textContent = targetMeta || '';
+          targetMetaEl.style.display = targetMeta ? '' : 'none';
+        }
+      } else {
+        targetWrap.style.display = 'none';
+      }
+    }
+
+    if (warnWrap) {
+      if (warning) {
+        warnWrap.style.display = 'flex';
+        if (warnTextEl) warnTextEl.textContent = warning;
+      } else {
+        warnWrap.style.display = 'none';
+      }
+    }
+
+    if (cancelBtn) cancelBtn.textContent = cancelText;
+    if (okBtn) {
+      okBtn.className = isDanger ? 'btn btn-danger-solid' : 'btn btn-primary';
+    }
+    if (okIconEl) {
+      if (confirmIcon) {
+        okIconEl.className = `fa-solid ${confirmIcon}`;
+        okIconEl.style.display = '';
+      } else {
+        okIconEl.style.display = 'none';
+      }
+    }
+    if (okTextEl) okTextEl.textContent = confirmText;
+
+    // If a previous confirmation is still pending, cancel it cleanly
+    if (this._confirmResolver) {
+      const prev = this._confirmResolver;
+      this._confirmResolver = null;
+      prev(false);
+    }
+
+    return new Promise((resolve) => {
+      this._confirmResolver = resolve;
+      this.openModal('confirm-action-modal');
+      setTimeout(() => {
+        if (cancelBtn) cancelBtn.focus();
+      }, 60);
+    });
+  }
+
+  resolveConfirm(result = false) {
+    this.closeModal('confirm-action-modal');
+    if (this._confirmResolver) {
+      const fn = this._confirmResolver;
+      this._confirmResolver = null;
+      fn(Boolean(result));
+    }
+  }
+
+  async deleteProjectConfirm(id) {
+    const proj = this.store.getProject(id);
+    if (!proj) return false;
+
+    const linkedTasksCount = (this.store.data.tasks || []).filter(t => t.project_id === id).length;
+    const statusLabel = proj.status || 'Perencanaan';
+    const metaText = linkedTasksCount > 0
+      ? `Status: ${statusLabel} · ${linkedTasksCount} task terkait`
+      : `Status: ${statusLabel} · Belum ada task`;
+    const warningText = linkedTasksCount > 0
+      ? `${linkedTasksCount} task yang terkait dengan proyek ini juga akan terhapus permanen. Tindakan ini tidak dapat dibatalkan.`
+      : 'Proyek ini akan dihapus secara permanen dan tindakan ini tidak dapat dibatalkan.';
+
+    const confirmed = await this.requestConfirm({
+      title: 'Hapus Proyek',
+      message: 'Apakah Anda yakin ingin menghapus proyek berikut?',
+      targetName: proj.nama || 'Proyek tanpa nama',
+      targetMeta: metaText,
+      targetIcon: 'fa-rocket',
+      warning: warningText,
+      confirmText: 'Hapus Proyek',
+      confirmIcon: 'fa-trash-can',
+      cancelText: 'Batal',
+      icon: 'fa-trash-can',
+      variant: 'danger'
+    });
+
+    if (!confirmed) return false;
+
+    this.store.deleteProject(id);
+    if (this.currentView === 'project' && this.activeProjectId === id) {
+      this.navigateTo('project');
+    } else if (this.currentView === 'project') {
+      this.renderProjectsView();
+    } else {
+      this.renderSidebar();
+      this.renderCurrentView();
+    }
+    this.showToast(`Proyek "${proj.nama || ''}" berhasil dihapus.`, 'info');
+    return true;
   }
 
   // --- STATUS ACTIONS (KANBAN - GLOBAL STATUSES) ---
@@ -2504,6 +2647,14 @@ class App {
   }
 
   closeAllModals() {
+    const confirmModal = document.getElementById('confirm-action-modal');
+    if (confirmModal && confirmModal.classList.contains('active')) {
+      this.resolveConfirm(false);
+    }
+    const secModal = document.getElementById('security-confirm-modal');
+    if (secModal && secModal.classList.contains('active')) {
+      this.resolveSecurityConfirm(null);
+    }
     this.closeImagePreviewModal();
     document.querySelectorAll('.modal-overlay').forEach(el => el.classList.remove('active'));
     this.activeEditingTaskId = null;
@@ -3499,11 +3650,23 @@ class App {
     document.getElementById('proj-modal-deadline').value = proj && proj.deadline ? proj.deadline.substring(0, 10) : '';
     document.getElementById('proj-modal-status').value = proj ? proj.status : 'Perencanaan';
 
+    const deleteBtn = document.getElementById('proj-modal-delete-btn');
+    if (deleteBtn) deleteBtn.style.display = proj ? '' : 'none';
+
     if (window.CustomSelect) {
       window.CustomSelect.syncAll();
     }
 
     this.openModal('project-modal');
+  }
+
+  async deleteProjectFromModal() {
+    const id = document.getElementById('proj-modal-id')?.value;
+    if (!id) return;
+    const deleted = await this.deleteProjectConfirm(id);
+    if (deleted) {
+      this.closeModal('project-modal');
+    }
   }
 
   saveProject(e) {

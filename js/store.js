@@ -622,12 +622,19 @@ class Store {
     let projectId = task.project_id || null;
 
     if (!courseId && !projectId) {
-      // Default to first course if available
+      // Default to first course if available, otherwise fallback to first project
       courseId = (this.data.courses && this.data.courses[0]) ? this.data.courses[0].id : null;
+      if (!courseId) {
+        projectId = (this.data.projects && this.data.projects[0]) ? this.data.projects[0].id : null;
+      }
     }
     if (courseId && projectId) {
       // Saling eksklusif: jika courseId ada, hapus projectId
       projectId = null;
+    }
+
+    if (!courseId && !projectId) {
+      return null;
     }
 
     // Validasi status_id global
@@ -638,7 +645,7 @@ class Store {
     }
 
     const newTask = {
-      id: 'tsk_' + Date.now(),
+      id: 'tsk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       course_id: courseId,
       project_id: projectId,
       status_id: statusId,
@@ -657,7 +664,12 @@ class Store {
     if (!this.data.tasks) this.data.tasks = [];
     this.data.tasks.unshift(newTask);
     this.save();
-    this.sendToBackend('save_task', newTask);
+    const savePromise = this.sendToBackend('save_task', newTask);
+    Object.defineProperty(newTask, '_savePromise', {
+      value: savePromise,
+      enumerable: false,
+      configurable: true
+    });
     return newTask;
   }
 

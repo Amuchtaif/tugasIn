@@ -4,6 +4,10 @@
  * empty column dropping, and mobile touch support.
  */
 
+const _kanbanTimeFmt = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
+const _kanbanDateFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
+const _kanbanEscapeMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
 class KanbanView {
   constructor(containerId, store) {
     this.container = document.getElementById(containerId);
@@ -11,6 +15,7 @@ class KanbanView {
     this.draggedTaskId = null;
     this.preventClick = false;
     this.touchData = null;
+    this._renderCtx = null;
     window.kanbanView = this;
   }
 
@@ -20,13 +25,22 @@ class KanbanView {
 
     // Global statuses apply across every project, course, and view
     const statuses = this.store.getStatuses();
+    const courseMap = new Map((this.store.data.courses || []).map(c => [c.id, c]));
+    const projectMap = new Map((this.store.data.projects || []).map(p => [p.id, p]));
+    const statusMap = new Map(statuses.map(s => [s.id, s]));
+    const todayStr = new Date().toDateString();
+    const tasksByStatus = new Map();
+    statuses.forEach(s => tasksByStatus.set(s.id, []));
+    (tasks || []).forEach(t => {
+      if (tasksByStatus.has(t.status_id)) tasksByStatus.get(t.status_id).push(t);
+    });
+    this._renderCtx = { courseMap, projectMap, statusMap, todayStr };
 
     let html = '<div class="kanban-board">';
 
     statuses.forEach(status => {
       // Sort tasks by sequential urutan
-      const colTasks = (tasks || [])
-        .filter(t => t.status_id === status.id)
+      const colTasks = (tasksByStatus.get(status.id) || [])
         .sort((a, b) => (Number(a.urutan) || 0) - (Number(b.urutan) || 0));
 
       html += `
@@ -83,10 +97,11 @@ class KanbanView {
   }
 
   renderCard(task) {
-    const course = task.course_id ? this.store.getCourse(task.course_id) : null;
-    const project = task.project_id ? this.store.getProject(task.project_id) : null;
+    const ctx = this._renderCtx;
+    const course = task.course_id ? (ctx ? ctx.courseMap.get(task.course_id) : this.store.getCourse(task.course_id)) : null;
+    const project = task.project_id ? (ctx ? ctx.projectMap.get(task.project_id) : this.store.getProject(task.project_id)) : null;
     const isOverdue = this.store.isTaskOverdue(task);
-    const status = this.store.getStatus(task.status_id);
+    const status = ctx ? ctx.statusMap.get(task.status_id) : this.store.getStatus(task.status_id);
     const isCompleted = status ? status.apakah_selesai : false;
 
     // Subtasks counter
@@ -101,9 +116,10 @@ class KanbanView {
     let deadlineHtml = '';
     if (task.deadline) {
       const d = new Date(task.deadline);
-      const isToday = d.toDateString() === new Date().toDateString();
-      const timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+      const todayStr = ctx ? ctx.todayStr : new Date().toDateString();
+      const isToday = d.toDateString() === todayStr;
+      const timeStr = _kanbanTimeFmt.format(d);
+      const dateStr = _kanbanDateFmt.format(d);
       const label = isToday ? `Hari ini ${timeStr}` : `${dateStr} ${timeStr}`;
 
       deadlineHtml = `
@@ -407,9 +423,7 @@ class KanbanView {
 
   escapeHtml(str) {
     if (!str) return '';
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    return String(str).replace(/[&<>"']/g, ch => _kanbanEscapeMap[ch]);
   }
 }
 

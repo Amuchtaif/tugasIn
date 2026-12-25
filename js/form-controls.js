@@ -905,9 +905,24 @@
     }
 
     /**
+     * Static helper: Remove orphaned portal panels, observers, and registry entries
+     * for native <select> elements that were replaced by view re-renders.
+     */
+    static pruneDetached() {
+      const stale = [];
+      selectRegistry.forEach((inst, el) => {
+        if (!el || !el.isConnected) {
+          stale.push(inst);
+        }
+      });
+      stale.forEach(inst => inst.destroy());
+    }
+
+    /**
      * Static helper: Enhance all selects matching selector or in container
      */
     static enhance(selectorOrEl, options = {}) {
+      CustomSelect.pruneDetached();
       if (typeof selectorOrEl === 'string') {
         const els = document.querySelectorAll(selectorOrEl);
         return Array.from(els).map(el => new CustomSelect(el, options));
@@ -921,13 +936,25 @@
      * Static helper: Get instance for an element
      */
     static getInstance(el) {
-      return selectRegistry.get(el) || null;
+      if (typeof el === 'string') el = document.querySelector(el);
+      return el ? (selectRegistry.get(el) || null) : null;
     }
 
     /**
-     * Static helper: Sync all registered selects
+     * Static helper: Sync a single select element without touching others
+     */
+    static sync(el) {
+      const inst = CustomSelect.getInstance(el);
+      if (inst && inst.targetEl && inst.targetEl.isConnected) {
+        inst.syncFromTarget();
+      }
+    }
+
+    /**
+     * Static helper: Sync all live registered selects
      */
     static syncAll() {
+      CustomSelect.pruneDetached();
       selectRegistry.forEach(inst => inst.syncFromTarget());
     }
   }

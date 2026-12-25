@@ -103,22 +103,14 @@ class App {
     this.initFormControls();
     this.renderCourseIconGrid();
     this.setupAttachmentDropzone();
-    this.updateDbStatusUi();
-    this.renderSidebar();
-    this.renderTopStats();
-    this.renderCurrentView();
 
     // Wait for root access verification (PIN / Password) before loading data
     if (window.authGate) {
       await window.authGate.init();
     }
 
-    // Fetch store data from MySQL only after verification succeeds
+    // Fetch store data from MySQL; store.notify() triggers the single UI render
     await this.store.fetchFromBackend();
-    this.updateDbStatusUi();
-    this.renderSidebar();
-    this.renderTopStats();
-    this.renderCurrentView();
   }
 
   updateDbStatusUi() {
@@ -235,15 +227,23 @@ class App {
       }
     });
 
-    // Global Search (Desktop & Mobile Sync)
+    // Global Search (Desktop & Mobile Sync, debounced for smooth typing)
     const searchInput = document.getElementById('global-search');
     const mobileSearchInput = document.getElementById('mobile-global-search');
+    let searchDebounceTimer = null;
 
     const handleSearchInput = (value, origin) => {
       this.searchQuery = value;
       if (origin !== 'desktop' && searchInput) searchInput.value = value;
       if (origin !== 'mobile' && mobileSearchInput) mobileSearchInput.value = value;
-      this.renderCurrentView();
+      clearTimeout(searchDebounceTimer);
+      if (!value) {
+        this.renderCurrentView();
+        return;
+      }
+      searchDebounceTimer = setTimeout(() => {
+        this.renderCurrentView();
+      }, 120);
     };
 
     if (searchInput) {
@@ -784,6 +784,15 @@ class App {
       }
     });
 
+    // Pre-index task counts in a single pass instead of filtering inside every course/project loop
+    const courseCounts = new Map();
+    const projectCounts = new Map();
+    for (let i = 0; i < activeTasks.length; i++) {
+      const t = activeTasks[i];
+      if (t.course_id) courseCounts.set(t.course_id, (courseCounts.get(t.course_id) || 0) + 1);
+      if (t.project_id) projectCounts.set(t.project_id, (projectCounts.get(t.project_id) || 0) + 1);
+    }
+
     // Render Semesters & Courses Tree
     const treeContainer = document.getElementById('semester-tree-container');
     if (treeContainer) {
@@ -807,7 +816,7 @@ class App {
         `;
 
         courses.forEach(course => {
-          const courseTasks = activeTasks.filter(t => t.course_id === course.id);
+          const courseTaskCount = courseCounts.get(course.id) || 0;
           const isActive = this.currentView === 'course' && this.activeCourseId === course.id;
           const iconName = course.ikon || 'book';
 
@@ -823,7 +832,7 @@ class App {
                   <i class="fa-solid fa-pen-to-square"></i>
                 </button>
               </div>
-              <span class="nav-counter">${courseTasks.length}</span>
+              <span class="nav-counter">${courseTaskCount}</span>
             </div>
           `;
         });
@@ -859,7 +868,7 @@ class App {
       `;
 
       projects.forEach(p => {
-        const pTasks = activeTasks.filter(t => t.project_id === p.id);
+        const pTaskCount = projectCounts.get(p.id) || 0;
         const isActive = this.currentView === 'project' && this.activeProjectId === p.id;
 
         projHtml += `
@@ -873,7 +882,7 @@ class App {
                 <i class="fa-solid fa-pen-to-square"></i>
               </button>
             </div>
-            <span class="nav-counter">${pTasks.length}</span>
+            <span class="nav-counter">${pTaskCount}</span>
           </div>
         `;
       });
@@ -2285,7 +2294,7 @@ class App {
       filterEl.dataset.renderedStatuses = signature;
       filterEl.innerHTML = newOptionsHtml;
       filterEl.value = curVal;
-      if (window.CustomSelect) window.CustomSelect.syncAll();
+      if (window.CustomSelect) window.CustomSelect.sync(filterEl);
     }
   }
 
@@ -2692,7 +2701,119 @@ class App {
     }
   }
 
-  submitQuickAdd(e) {
+  async handleInlineQuickAdd(e, form) {
+    if (e) e.preventDefault();
+    if (this._isInlineQuickAdding) return;
+
+    const input = form
+      ? (form.querySelector('.quick-add-input') || form.querySelector('input[type="text"], input'))
+      : document.querySelector('.quick-add-input');
+    if (!input) return;
+
+    const title = input.value.trim();
+    if (!title) {
+      input.focus();
+      return;
+    }
+
+    // Tentukan pemilik task (saling eksklusif: course_id ATAU project_id)
+    let courseId = null;
+    let projectId = null;
+    let ownerLabel = '';
+
+    if (this.currentView === 'course' && this.activeCourseId) {
+      courseId = this.activeCourseId;
+      const c = this.store.getCourse(courseId);
+      ownerLabel = c ? (c.kode || c.nama) : '';
+    } else if (this.currentView === 'project' && this.activeProjectId) {
+      projectId = this.activeProjectId;
+      const p = this.store.getProject(projectId);
+      ownerLabel = p ? p.nama : '';
+    } else if (this.filterTaskType === 'project') {
+      const firstProject = (this.store.getProjects() || [])[0];
+      if (firstProject) {
+        projectId = firstProject.id;
+        ownerLabel = firstProject.nama;
+      }
+    } else {
+      const activeSemesterIds = new Set((this.store.getSemesters(false) || []).map(s => s.id));
+      const allCourses = this.store.data.courses || [];
+      const activeCourse = allCourses.find(c => activeSemesterIds.has(c.semester_id)) || allCourses[0];
+      if (activeCourse) {
+        courseId = activeCourse.id;
+        ownerLabel = activeCourse.kode || activeCourse.nama;
+      } else {
+        const firstProject = (this.store.getProjects() || [])[0];
+        if (firstProject) {
+          projectId = firstProject.id;
+          ownerLabel = firstProject.nama;
+        }
+      }
+    }
+
+    if (!courseId && !projectId) {
+      this.showToast('Buat mata kuliah atau proyek terlebih dahulu sebelum menambahkan task.', 'warning');
+      return;
+    }
+
+    // Ikuti filter status & prioritas aktif agar task langsung terlihat
+    const statuses = this.store.getStatuses() || [];
+    let statusId = this.filterStatus && statuses.some(s => s.id === this.filterStatus)
+      ? this.filterStatus
+      : ((statuses.find(s => !s.apakah_selesai) || statuses[0])?.id || 'st_todo');
+    const priority = this.filterPriority || 'Sedang';
+
+    // Pada tampilan "Hari Ini & Minggu Ini" (filter dueThisWeekOnly), beri deadline hari ini 23:59 agar langsung tampil
+    let deadline = '';
+    if (this.currentView === 'today') {
+      const now = new Date();
+      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 0, 0);
+      if (endOfDay <= now) {
+        endOfDay.setTime(now.getTime() + 10 * 60 * 1000);
+      }
+      deadline = endOfDay.toISOString();
+    }
+
+    this._isInlineQuickAdding = true;
+    input.value = '';
+    input.disabled = true;
+
+    try {
+      const newTask = this.store.addTask({
+        judul: title,
+        course_id: courseId,
+        project_id: projectId,
+        status_id: statusId,
+        prioritas: priority,
+        deadline: deadline
+      });
+
+      if (!newTask) {
+        input.value = title;
+        this.showToast('Gagal menambahkan task: belum ada mata kuliah atau proyek aktif.', 'error');
+        return;
+      }
+
+      const res = newTask._savePromise ? await newTask._savePromise : { ok: true };
+      if (res && res.ok === false) {
+        // Rollback perubahan optimistik bila server menolak penyimpanan
+        this.store.data.tasks = (this.store.data.tasks || []).filter(t => t.id !== newTask.id);
+        this.store.save();
+        input.value = title;
+        this.showToast(res.error || 'Gagal menyimpan task ke server.', 'error');
+        return;
+      }
+
+      const destSuffix = ownerLabel ? ` (${ownerLabel})` : '';
+      this.showToast(`Task "${title}" berhasil ditambahkan${destSuffix}.`, 'success');
+    } finally {
+      this._isInlineQuickAdding = false;
+      input.disabled = false;
+      input.focus();
+    }
+  }
+
+  async submitQuickAdd(e) {
     e.preventDefault();
     const title = document.getElementById('qa-title').value.trim();
     if (!title) return;
@@ -2719,7 +2840,7 @@ class App {
     const deadlineVal = document.getElementById('qa-deadline').value;
     const deadline = deadlineVal ? new Date(deadlineVal).toISOString() : '';
 
-    this.store.addTask({
+    const newTask = this.store.addTask({
       judul: title,
       course_id: courseId,
       project_id: projectId,
@@ -2728,7 +2849,19 @@ class App {
       deadline: deadline
     });
 
+    if (!newTask) {
+      this.showToast('Gagal menambahkan task: pemilik task tidak valid.', 'error');
+      return;
+    }
+
     this.closeModal('quick-add-modal');
+    const res = newTask._savePromise ? await newTask._savePromise : { ok: true };
+    if (res && res.ok === false) {
+      this.store.data.tasks = (this.store.data.tasks || []).filter(t => t.id !== newTask.id);
+      this.store.save();
+      this.showToast(res.error || 'Gagal menyimpan task ke server.', 'error');
+      return;
+    }
     this.showToastNotification(`Task "${title}" berhasil ditambahkan`);
   }
 
@@ -4554,9 +4687,7 @@ class App {
 
   escapeHtml(str) {
     if (!str) return '';
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    return String(str).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 }
 

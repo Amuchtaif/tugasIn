@@ -7,7 +7,16 @@
 // Matikan display_errors HTML agar respon API selalu berupa JSON murni tanpa tercampur pesan error/warning PHP
 @ini_set('display_errors', '0');
 error_reporting(0);
-if (!ob_get_level()) {
+$action = $_GET['action'] ?? '';
+$isBinaryAction = in_array($action, ['view_attachment', 'backup_sql'], true);
+
+if (!$isBinaryAction && !ob_get_level()) {
+    if (extension_loaded('zlib') && !ini_get('zlib.output_compression') && strpos($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '', 'gzip') !== false) {
+        @ob_start('ob_gzhandler');
+    } else {
+        @ob_start();
+    }
+} elseif (!ob_get_level()) {
     @ob_start();
 }
 
@@ -24,8 +33,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/config.php';
-
-$action = $_GET['action'] ?? '';
 
 // Helper to read incoming JSON
 function getJsonInput() {
@@ -892,27 +899,33 @@ try {
         $settings['app_auth_active_devices'] = count($authCfg['tokens']);
         $settings['app_auth_from_env'] = $authCfg['from_env'];
 
-        ensureScheduleTablesExist($db);
-
-        // Schedules (Jadwal Kuliah Mingguan)
+        // Schedules (Jadwal Kuliah Mingguan) — skip DDL on hot path; create only if table is missing
         $schedules = [];
+        $loadSchedulesSql = "
+            SELECT s.id, s.course_id, s.hari, s.jam_mulai, s.jam_selesai, s.ruangan, s.dosen, s.jenis, s.warna, s.keterangan,
+                   (s.pengingat_aktif = 1) AS pengingat_aktif,
+                   c.nama AS course_nama, c.kode AS course_kode, c.dosen AS course_dosen, c.ikon AS course_ikon, c.warna AS course_warna, c.sks, c.semester_id
+            FROM schedules s
+            LEFT JOIN courses c ON s.course_id = c.id
+            ORDER BY FIELD(s.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'), s.jam_mulai ASC
+        ";
         try {
-            $schedulesStmt = $db->query("
-                SELECT s.id, s.course_id, s.hari, s.jam_mulai, s.jam_selesai, s.ruangan, s.dosen, s.jenis, s.warna, s.keterangan,
-                       (s.pengingat_aktif = 1) AS pengingat_aktif,
-                       c.nama AS course_nama, c.kode AS course_kode, c.dosen AS course_dosen, c.ikon AS course_ikon, c.warna AS course_warna, c.sks, c.semester_id
-                FROM schedules s
-                LEFT JOIN courses c ON s.course_id = c.id
-                ORDER BY FIELD(s.hari, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'), s.jam_mulai ASC
-            ");
+            $schedulesStmt = $db->query($loadSchedulesSql);
+        } catch (Exception $e) {
+            ensureScheduleTablesExist($db);
+            try {
+                $schedulesStmt = $db->query($loadSchedulesSql);
+            } catch (Exception $inner) {
+                $schedulesStmt = null;
+            }
+        }
+        if ($schedulesStmt) {
             $schedules = array_map(function($sch) {
                 $sch['pengingat_aktif'] = (bool)$sch['pengingat_aktif'];
                 $sch['jam_mulai_formatted'] = !empty($sch['jam_mulai']) ? substr($sch['jam_mulai'], 0, 5) : '';
                 $sch['jam_selesai_formatted'] = !empty($sch['jam_selesai']) ? substr($sch['jam_selesai'], 0, 5) : '';
                 return $sch;
             }, $schedulesStmt->fetchAll());
-        } catch (Exception $e) {
-            $schedules = [];
         }
 
         echo json_encode([

@@ -3,10 +3,15 @@
  * Notion-like grouped table view for tasks
  */
 
+const _listTimeFmt = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
+const _listDateFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
+const _listEscapeMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
 class ListView {
   constructor(containerId, store) {
     this.container = document.getElementById(containerId);
     this.store = store;
+    this._renderCtx = null;
     window.listView = this;
   }
 
@@ -79,6 +84,15 @@ class ListView {
       });
     }
 
+    const statuses = this.store.getStatuses();
+    this._renderCtx = {
+      courseMap: new Map((this.store.data.courses || []).map(c => [c.id, c])),
+      projectMap: new Map((this.store.data.projects || []).map(p => [p.id, p])),
+      statusMap: new Map(statuses.map(s => [s.id, s])),
+      statuses,
+      todayStr: new Date().toDateString()
+    };
+
     let html = '<div class="list-view-container">';
 
     for (const [key, group] of Object.entries(groups)) {
@@ -122,19 +136,21 @@ class ListView {
   }
 
   renderTaskRow(task) {
-    const course = task.course_id ? this.store.getCourse(task.course_id) : null;
-    const project = task.project_id ? this.store.getProject(task.project_id) : null;
-    const status = this.store.getStatus(task.status_id);
+    const ctx = this._renderCtx;
+    const course = task.course_id ? (ctx ? ctx.courseMap.get(task.course_id) : this.store.getCourse(task.course_id)) : null;
+    const project = task.project_id ? (ctx ? ctx.projectMap.get(task.project_id) : this.store.getProject(task.project_id)) : null;
+    const status = ctx ? ctx.statusMap.get(task.status_id) : this.store.getStatus(task.status_id);
     const isCompleted = status ? status.apakah_selesai : false;
     const isOverdue = this.store.isTaskOverdue(task);
 
-    // Format deadline
+    // Format deadline using cached Intl formatters
     let deadlineHtml = '-';
     if (task.deadline) {
       const d = new Date(task.deadline);
-      const isToday = d.toDateString() === new Date().toDateString();
-      const timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+      const todayStr = ctx ? ctx.todayStr : new Date().toDateString();
+      const isToday = d.toDateString() === todayStr;
+      const timeStr = _listTimeFmt.format(d);
+      const dateStr = _listDateFmt.format(d);
 
       let label = isToday ? `Hari ini, ${timeStr}` : `${dateStr}, ${timeStr}`;
       if (isOverdue) label += ' (Terlambat)';
@@ -179,8 +195,8 @@ class ListView {
     }
 
     // Status badge select options
-    const statuses = this.store.getStatuses();
-    const currentStatus = this.store.getStatus(task.status_id);
+    const statuses = ctx ? ctx.statuses : this.store.getStatuses();
+    const currentStatus = status;
     let statusBadgeClass = 'status-badge-todo';
     if (currentStatus) {
       if (currentStatus.apakah_selesai) {
@@ -264,9 +280,7 @@ class ListView {
 
   escapeHtml(str) {
     if (!str) return '';
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    return String(str).replace(/[&<>"']/g, ch => _listEscapeMap[ch]);
   }
 }
 
